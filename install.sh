@@ -12,7 +12,17 @@ SYSTEMD_DIR="$(dirname "$0")/systemd"
 
 die(){ echo "ERROR: $*" >&2; exit 1; }
 log(){ printf '[%s] %s\n' "$APP" "$*"; }
-valid_subvol(){ [[ -n $1 && $1 != /* && $1 != *..* && $1 =~ ^[A-Za-z0-9._/-]+$ ]]; }
+valid_subvol(){
+    local path="${1:-}"
+    path="${path#/}"
+
+    [[ -n $path ]] || return 1
+    [[ $path != *..* ]] || return 1
+    [[ $path != *//* ]] || return 1
+    [[ $path =~ ^[A-Za-z0-9@._/-]+$ ]] || return 1
+
+    return 0
+}
 
 [[ $EUID -eq 0 ]] || die "Run with sudo: sudo ./install.sh"
 [[ -r /etc/os-release ]] || die "Cannot identify operating system."
@@ -35,7 +45,7 @@ ROOT_FSROOT=$(findmnt -nro FSROOT /)
 ROOT_SUBVOL=${ROOT_FSROOT#/}
 valid_subvol "$ROOT_SUBVOL" || die "Unsafe or unsupported root subvolume path: '$ROOT_FSROOT'."
 
-BOOT_SOURCE=$(findmnt -nro SOURCE /boot | sed 's/\[.*$//')
+BOOT_SOURCE=$(findmnt -nro SOURCE -T /boot | sed 's/\[.*$//')
 BOOT_UUID=$(blkid -s UUID -o value "$BOOT_SOURCE" 2>/dev/null || true)
 [[ -n $BOOT_UUID ]] || die "Could not determine the filesystem UUID containing /boot."
 GRUB_CFG=/boot/grub/grub.cfg
