@@ -38,6 +38,12 @@ valid_subvol "$ROOT_SUBVOL" || die "Unsafe or unsupported root subvolume path: '
 BOOT_SOURCE=$(findmnt -nro SOURCE /boot | sed 's/\[.*$//')
 BOOT_UUID=$(blkid -s UUID -o value "$BOOT_SOURCE" 2>/dev/null || true)
 [[ -n $BOOT_UUID ]] || die "Could not determine the filesystem UUID containing /boot."
+GRUB_CFG=/boot/grub/grub.cfg
+[[ -r $GRUB_CFG ]] || die "Cannot read existing $GRUB_CFG to determine kernel paths."
+KERNEL_SAMPLE=$(awk '$1=="linux" || $1=="linuxefi" {print $2; exit}' "$GRUB_CFG")
+INITRD_SAMPLE=$(awk '$1=="initrd" || $1=="initrdefi" {print $2; exit}' "$GRUB_CFG")
+case "$KERNEL_SAMPLE" in */vmlinuz-*) KERNEL_PATH="${KERNEL_SAMPLE%vmlinuz-*}vmlinuz";; *) die "Cannot derive the kernel path from existing GRUB configuration: '$KERNEL_SAMPLE'";; esac
+case "$INITRD_SAMPLE" in */initrd.img-*) INITRD_PATH="${INITRD_SAMPLE%initrd.img-*}initrd.img";; *) die "Cannot derive the initramfs path from existing GRUB configuration: '$INITRD_SAMPLE'";; esac
 
 ROOT_CONFIG=""
 while IFS= read -r cfg; do
@@ -80,6 +86,8 @@ tmp=$(mktemp)
     printf 'ROOT_SUBVOL=%q\n' "$ROOT_SUBVOL"
     printf 'ROOT_CONFIG=%q\n' "$ROOT_CONFIG"
     printf 'BOOT_UUID=%q\n' "$BOOT_UUID"
+    printf 'KERNEL_PATH=%q\n' "$KERNEL_PATH"
+    printf 'INITRD_PATH=%q\n' "$INITRD_PATH"
     printf 'HOME_UUID=%q\n' "$HOME_UUID"
     printf 'HOME_SUBVOL=%q\n' "$HOME_SUBVOL"
     printf 'HOME_CONFIG=%q\n' "$HOME_CONFIG"
@@ -105,6 +113,7 @@ systemctl enable --now grub-snapper-restore-update.path
 
 log "Installation complete."
 log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
+log "Boot UUID: $BOOT_UUID ; kernel: $KERNEL_PATH ; initramfs: $INITRD_PATH"
 if [[ -n $HOME_CONFIG ]]; then
     log "Separate /home Snapper config detected: $HOME_CONFIG"
 elif [[ $HOME_FSTYPE == btrfs ]]; then
