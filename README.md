@@ -2,11 +2,11 @@
 
 This project adds a **GRUB recovery submenu** for Ubuntu systems whose root filesystem is Btrfs and managed by Snapper. It creates initramfs-time restore entries so the root subvolume can be replaced before Ubuntu mounts it.
 
-> **Status: early/experimental.** The scripts have been committed, but have not yet been validated against your machine or a representative range of Ubuntu 26 installations. Do not use the destructive entries on your only copy of important data until you have tested them and verified independent backups.
+> **Status: early/experimental.** The scripts have been committed and the shell syntax/systemd-unit checks pass in GitHub Actions, but they have not yet been validated against your machine or a representative range of Ubuntu 26 installations. Do not use the destructive entries on your only copy of important data until you have tested them and verified independent backups.
 
 ## What it currently does
 
-- Detects the active Btrfs root subvolume, its filesystem UUID, the filesystem containing `/boot`, and the Snapper configuration for `/`.
+- Detects the active Btrfs root subvolume, its filesystem UUID, the filesystem containing `/boot`, the current GRUB kernel/initramfs path convention, and the Snapper configuration for `/`.
 - Adds a **Snapper recovery** submenu to GRUB.
 - Generates one destructive root-restore entry for each root Snapper snapshot.
 - Adds a root + separate `/home` restore entry only when a `/home` Snapper config exists and it contains the **same snapshot number** as the root config. It does not guess a matching snapshot by date.
@@ -39,7 +39,7 @@ chmod +x install.sh
 sudo ./install.sh
 ```
 
-The installer intentionally stops if it cannot identify the active root Btrfs subvolume, the `/boot` filesystem UUID, or the root Snapper config. Review its output and inspect the generated menu:
+The installer intentionally stops if it cannot identify the active root Btrfs subvolume, the `/boot` filesystem UUID, a kernel/initramfs path from the existing GRUB configuration, or the root Snapper config. Review its output and inspect the generated menu:
 
 ```bash
 sudo cat /etc/grub-snapper-restore.conf
@@ -74,6 +74,7 @@ This early version has not yet implemented read-only snapshot booting or a gener
 - `grub.d/41_grub-snapper-restore` — generates GRUB restore entries.
 - `initramfs/grub-snapper-restore` — performs the selected restore before mounting root.
 - `systemd/grub-snapper-restore-update.path` and `.service` — refresh GRUB when snapshot directories change.
+- `.github/workflows/validate.yml` — checks shell syntax and systemd unit syntax on pushes and pull requests.
 
 ## Uninstall
 
