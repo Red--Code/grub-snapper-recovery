@@ -81,8 +81,21 @@ fi
 check_children(){
     base=$1
     subvol=$2
-    children=$(btrfs subvolume list -o "$base" 2>/dev/null |
-        awk '{for(i=1;i<=NF;i++) if($i=="path"){print $(i+1); break}}')
+    mnt=$3
+
+    # '-o' is not recursive: it only lists immediate child subvolumes.
+    # List the whole filesystem, then retain every descendant of this target.
+    children=$(btrfs subvolume list "$mnt" 2>/dev/null |
+        awk -v prefix="$subvol/" '
+            {
+                for (i=1; i<=NF; i++) {
+                    if ($i=="path") {
+                        p=$(i+1)
+                        if (index(p,prefix)==1) print p
+                        break
+                    }
+                }
+            }')
     for child in $children; do
         case "$child" in
             "$subvol/.snapshots"|"$subvol/.snapshots/"*) ;;
@@ -90,8 +103,10 @@ check_children(){
         esac
     done
 }
-check_children "$ROOT_BASE" "$ROOT_SUBVOL"
-if [ "$MODE" = root-home ]; then check_children "$HOME_BASE" "$HOME_SUBVOL"; fi
+check_children "$ROOT_BASE" "$ROOT_SUBVOL" /run/gsr-root
+if [ "$MODE" = root-home ]; then
+    check_children "$HOME_BASE" "$HOME_SUBVOL" "$HOME_MNT"
+fi
 
 say "Selected operation: $MODE"
 say "Root snapshot: #$ROOT_ID -> /$ROOT_SUBVOL"
@@ -149,8 +164,18 @@ delete_snapper_children(){
 
     # Btrfs queues subvolume deletion asynchronously. Delete deepest paths
     # first and wait for each deletion to finish before deleting its parent.
-    children=$(btrfs subvolume list -o "$base" 2>/dev/null |
-        awk '{for(i=1;i<=NF;i++) if($i=="path"){print $(i+1); break}}' |
+    # Enumerate recursively; '-o' would miss snapshots nested below .snapshots.
+    children=$(btrfs subvolume list "$mnt" 2>/dev/null |
+        awk -v prefix="$subvol/" '
+            {
+                for (i=1; i<=NF; i++) {
+                    if ($i=="path") {
+                        p=$(i+1)
+                        if (index(p,prefix)==1) print p
+                        break
+                    }
+                }
+            }' |
         sort -r)
 
     for child in $children; do
