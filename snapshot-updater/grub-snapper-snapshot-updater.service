@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh GRUB when Snapper snapshots change
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/grub-snapper-snapshot-watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
