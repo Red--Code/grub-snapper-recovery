@@ -8,6 +8,8 @@ GEN=/etc/grub.d/41_grub-snapper-restore
 HOOK=/etc/initramfs-tools/scripts/local-premount/grub-snapper-restore
 HOOKSCRIPT="$(dirname "$0")/initramfs/grub-snapper-restore"
 GENSCRIPT="$(dirname "$0")/grub.d/41_grub-snapper-restore"
+PAIR_SCRIPT="$(dirname "$0")/scripts/grub-snapper-create-pair"
+PAIR_BIN=/usr/local/sbin/grub-snapper-create-pair
 SYSTEMD_DIR="$(dirname "$0")/systemd"
 
 die(){ echo "ERROR: $*" >&2; exit 1; }
@@ -34,7 +36,7 @@ command -v blkid >/dev/null || die "util-linux/blkid is required."
 command -v snapper >/dev/null || die "Snapper is required. Install/configure Snapper first."
 command -v update-grub >/dev/null || die "GRUB is not installed (update-grub missing)."
 command -v systemctl >/dev/null || die "systemd is required."
-[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" ]] || die "Run this installer from the extracted project directory."
+[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" && -f "$PAIR_SCRIPT" ]] || die "Run this installer from the extracted project directory."
 
 ROOT_FSTYPE=$(findmnt -nro FSTYPE /)
 [[ $ROOT_FSTYPE == btrfs ]] || die "The active / filesystem is '$ROOT_FSTYPE', not Btrfs."
@@ -79,13 +81,27 @@ if [[ $HOME_FSTYPE == btrfs ]]; then
             subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); gsub(/\047/,"",$2); print $2; exit}' "/etc/snapper/configs/$cfg")
             if [[ $subvol == "/home" ]]; then HOME_CONFIG=$cfg; break; fi
         done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
+
+        # Automatically configure Snapper for a separate /home when needed.
+        if [[ -z $HOME_CONFIG ]]; then
+            HOME_CONFIG="${ROOT_CONFIG}_home"
+            [[ ! -e "/etc/snapper/configs/$HOME_CONFIG" ]] ||
+                die "Snapper config name '$HOME_CONFIG' already exists but is not configured for /home. Resolve it manually."
+            log "Creating Snapper configuration '$HOME_CONFIG' for separate /home..."
+            snapper -c "$HOME_CONFIG" create-config /home ||
+                die "Could not create a Snapper configuration for /home."
+            home_cfg_subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); gsub(/\\047/,"",$2); print $2; exit}' "/etc/snapper/configs/$HOME_CONFIG")
+            [[ $home_cfg_subvol == "/home" ]] ||
+                die "New /home Snapper config has unexpected SUBVOLUME='$home_cfg_subvol'."
+        fi
     else
         HOME_FSTYPE="" # /home is part of the root subvolume, not a separate subvolume.
     fi
 fi
 
-install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d /etc/systemd/system
+install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d /etc/systemd/system /usr/local/sbin
 install -m 0755 "$GENSCRIPT" "$GEN"
+install -m 0755 "$PAIR_SCRIPT" "$PAIR_BIN"
 install -m 0755 "$HOOKSCRIPT" "$HOOK"
 install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.service" /etc/systemd/system/
 install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.path" /etc/systemd/system/
@@ -104,6 +120,17 @@ tmp=$(mktemp)
 } > "$tmp"
 install -m 0600 "$tmp" "$CONF"
 rm -f "$tmp"
+
+# Keep the pairing manifest across installer upgrades. On first setup, create
+# one initial coordinated pair so the combined restore entry is immediately
+# available. Future pairs are created with grub-snapper-create-pair.
+if [[ -n $HOME_CONFIG ]]; then
+    touch /etc/grub-snapper-restore-pairs
+    chmod 0600 /etc/grub-snapper-restore-pairs
+    if [[ ! -s /etc/grub-snapper-restore-pairs ]]; then
+        "$PAIR_BIN"
+    fi
+fi
 
 cat > /etc/initramfs-tools/hooks/zz-grub-snapper-restore <<'EOF'
 #!/bin/sh
@@ -143,9 +170,10 @@ log "Installation complete."
 log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
 log "Boot UUID: $BOOT_UUID ; kernel: $KERNEL_PATH ; initramfs: $INITRD_PATH"
 if [[ -n $HOME_CONFIG ]]; then
-    log "Separate /home Snapper config detected: $HOME_CONFIG"
+    log "Separate /home Snapper config configured: $HOME_CONFIG"
+    log "Create future coordinated pairs with: sudo grub-snapper-create-pair"
 elif [[ $HOME_FSTYPE == btrfs ]]; then
-    log "Separate Btrfs /home found, but no Snapper config for /home; combined restore entries will be omitted."
+    log "Separate Btrfs /home found without a Snapper config; combined restore entries are unavailable."
 else
     log "/home is part of the root subvolume; root rollback also restores /home."
 fi
