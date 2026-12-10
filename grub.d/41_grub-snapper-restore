@@ -1,0 +1,51 @@
+#!/bin/sh
+# GRUB menu generator. Installed as /etc/grub.d/41_grub-snapper-restore.
+set -eu
+CONF=/etc/grub-snapper-restore.conf
+[ -r "$CONF" ] || exit 0
+. "$CONF"
+[ -n "${ROOT_UUID:-}" ] && [ -n "${ROOT_SUBVOL:-}" ] && [ -n "${ROOT_CONFIG:-}" ] || exit 0
+command -v snapper >/dev/null 2>&1 || exit 0
+
+# Snapper's number-only output is stable across locale and description formats.
+snapshot_numbers() {
+    snapper -c "$1" list --columns number --no-headers 2>/dev/null |
+        awk '/^[[:space:]]*[0-9]+[[:space:]]*$/ {gsub(/[[:space:]]/,""); print}'
+}
+root_ids=$(snapshot_numbers "$ROOT_CONFIG" || true)
+[ -n "$root_ids" ] || exit 0
+
+cat <<'GRUB_HEADER'
+submenu 'Snapper recovery' --class gnu-linux --class os {
+GRUB_HEADER
+
+for id in $root_ids; do
+    case "$id" in *[!0-9]*|'') continue;; esac
+    snap_path="${ROOT_SUBVOL}/.snapshots/${id}/snapshot"
+    [ -d "/.snapshots/$id/snapshot" ] || {
+        # The root may be mounted below its Btrfs top-level; existence is checked
+        # again by the initramfs recovery program before any destructive action.
+        :
+    }
+    cat <<EOF
+    menuentry 'Restore root from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
+        search --no-floppy --fs-uuid --set=root $ROOT_UUID
+        linux /vmlinuz root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_root_id=$id
+        initrd /initrd.img
+    }
+EOF
+    # A separate /home is only offered when the independent Snapper config has
+    # the same snapshot number. No guesswork or nearest-timestamp pairing.
+    if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ]; then
+        if snapshot_numbers "$HOME_CONFIG" | grep -qx "$id"; then
+            cat <<EOF
+    menuentry 'Restore root + /home from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
+        search --no-floppy --fs-uuid --set=root $ROOT_UUID
+        linux /vmlinuz root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
+        initrd /initrd.img
+    }
+EOF
+        fi
+    fi
+done
+echo '}'
