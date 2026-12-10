@@ -10,6 +10,8 @@ HOOKSCRIPT="$(dirname "$0")/initramfs/grub-snapper-restore"
 GENSCRIPT="$(dirname "$0")/grub.d/41_grub-snapper-restore"
 PAIR_SCRIPT="$(dirname "$0")/scripts/grub-snapper-create-pair"
 PAIR_BIN=/usr/local/sbin/grub-snapper-create-pair
+WATCH_SCRIPT="$(dirname "$0")/scripts/grub-snapper-watch"
+WATCH_BIN=/usr/local/sbin/grub-snapper-restore-watch
 SYSTEMD_DIR="$(dirname "$0")/systemd"
 
 die(){ echo "ERROR: $*" >&2; exit 1; }
@@ -36,7 +38,13 @@ command -v blkid >/dev/null || die "util-linux/blkid is required."
 command -v snapper >/dev/null || die "Snapper is required. Install/configure Snapper first."
 command -v update-grub >/dev/null || die "GRUB is not installed (update-grub missing)."
 command -v systemctl >/dev/null || die "systemd is required."
-[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" && -f "$PAIR_SCRIPT" ]] || die "Run this installer from the extracted project directory."
+if ! command -v inotifywait >/dev/null 2>&1; then
+    command -v apt-get >/dev/null || die "inotify-tools is required (install it with your package manager)."
+    log "Installing inotify-tools for reliable snapshot-change detection..."
+    apt-get update
+    apt-get install -y inotify-tools
+fi
+[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" && -f "$PAIR_SCRIPT" && -f "$WATCH_SCRIPT" ]] || die "Run this installer from the extracted project directory."
 
 ROOT_FSTYPE=$(findmnt -nro FSTYPE /)
 [[ $ROOT_FSTYPE == btrfs ]] || die "The active / filesystem is '$ROOT_FSTYPE', not Btrfs."
@@ -102,9 +110,11 @@ fi
 install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d /etc/systemd/system /usr/local/sbin
 install -m 0755 "$GENSCRIPT" "$GEN"
 install -m 0755 "$PAIR_SCRIPT" "$PAIR_BIN"
+install -m 0755 "$WATCH_SCRIPT" "$WATCH_BIN"
 install -m 0755 "$HOOKSCRIPT" "$HOOK"
-install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.service" /etc/systemd/system/
-install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.path" /etc/systemd/system/
+install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-watch.service" /etc/systemd/system/
+systemctl disable --now grub-snapper-restore-update.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/grub-snapper-restore-update.path /etc/systemd/system/grub-snapper-restore-update.service
 
 tmp=$(mktemp)
 {
@@ -164,7 +174,7 @@ chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 update-initramfs -u -k all
 update-grub
 systemctl daemon-reload
-systemctl enable --now grub-snapper-restore-update.path
+systemctl enable --now grub-snapper-restore-watch.service
 
 log "Installation complete."
 log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
@@ -177,7 +187,7 @@ elif [[ $HOME_FSTYPE == btrfs ]]; then
 else
     log "/home is part of the root subvolume; root rollback also restores /home."
 fi
-log "GRUB entries are refreshed when /.snapshots or /home/.snapshots changes."
+log "A filesystem watcher refreshes GRUB when Snapper creates or removes snapshots."
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
 log "Destructive restore requires selecting the explicit CONFIRM entry in the GRUB recovery submenu; no initramfs typing is required."
 log "SUCCESS: GRUB + Snapper recovery has been installed and configured successfully."
