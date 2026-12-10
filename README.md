@@ -1,57 +1,82 @@
 # GRUB + Snapper destructive recovery for Ubuntu
 
-This project adds a **Snapper recovery** submenu to GRUB for Ubuntu systems using Btrfs and Snapper. It provides read-only inspection entries and explicit destructive restore entries that run from initramfs.
+This project adds an organized **Snapper Recovery** submenu to GRUB for Ubuntu systems using Btrfs and Snapper. It provides read-only snapshot inspection entries and explicit destructive restore entries.
 
-> **Experimental and destructive.** Test on a non-critical installation first and keep independent backups. A restore permanently replaces the selected Btrfs subvolume(s); the current root/home is not backed up by this tool.
+> **Experimental and destructive.** Test on a non-critical installation first and keep independent backups. A restore permanently replaces the selected Btrfs subvolume(s); this tool does not preserve the current root or home.
+
+## Components are separate
+
+There are two independent components:
+
+- **GRUB recovery installer** — installs the GRUB menu generator and initramfs restore engine. It does not install a snapshot watcher or the `inotify-tools` package.
+- **Snapshot list updater** — optional, separately installed service that watches Snapper snapshot directories and runs `update-grub` after snapshots are created or removed.
+
+You can install, update, or uninstall the updater without reinstalling the GRUB recovery component.
 
 ## Features
 
-- Detects the active Btrfs root subvolume, its filesystem UUID, the filesystem containing /boot, and the root Snapper configuration.
-- Generates read-only emergency-shell entries for root snapshots.
-- Generates destructive root-only restore entries that leave a separate /home untouched.
-- When /home is a separate Btrfs subvolume, automatically creates a Snapper configuration for it if one does not already exist.
-- Creates an initial coordinated root + /home snapshot pair during installation.
-- Generates combined destructive restore entries from an explicit pair manifest. Root and home snapshot numbers do not need to match.
-- Installs grub-snapper-create-pair for creating future coordinated pairs.
+- Detects the active Btrfs root subvolume, filesystem UUID, filesystem containing `/boot`, and root Snapper configuration.
+- Organizes GRUB recovery choices into separate **Inspect**, **Restore root only**, and **Restore root + /home** submenus.
+- Shows each snapshot's number, date, and description in the menu.
+- Provides read-only emergency-shell entries for root snapshots.
+- Provides destructive root-only restore entries that leave a separate `/home` subvolume untouched.
+- When `/home` is a separate Btrfs subvolume, creates a Snapper configuration for it if needed and supports coordinated root + home snapshot pairs.
+- Uses the exact root and home snapshot numbers recorded in the pair manifest; the two numbers do not need to match.
 - Runs the restore engine from initramfs before the real root filesystem is mounted.
-- Stages selected snapshots outside the subvolumes being replaced before deleting either current target.
-- Runs an inotify watcher that detects snapshot creation/removal and refreshes GRUB automatically. It debounces bursts of filesystem events before running `update-grub`.
 
-If /home is part of the root subvolume, restoring root naturally restores /home too; a separate combined entry is unnecessary.
+If `/home` is part of the root subvolume, restoring root naturally restores `/home` too; a separate combined entry is unnecessary.
 
 ## Requirements
 
-- Ubuntu 26.x with GRUB, systemd, and initramfs-tools.
-- Btrfs root mounted as a named subvolume (for example @).
-- btrfs-progs, snapper, util-linux, `inotify-tools`, and working `update-grub`. The installer installs `inotify-tools` automatically on Ubuntu if it is missing.
-- An existing Snapper configuration with SUBVOLUME="/".
+- Ubuntu with GRUB, systemd, and initramfs-tools.
+- Btrfs root mounted as a named subvolume (for example `@`).
+- `btrfs-progs`, `snapper`, and `util-linux`.
+- An existing Snapper configuration with `SUBVOLUME="/"`.
 - A working initramfs that can access the Btrfs block device by UUID.
 
-The installer does not create the root Snapper configuration. Configure Snapper for / and create at least one root snapshot before installing.
+The recovery installer does not create the root Snapper configuration. Configure Snapper for `/` and create at least one root snapshot first.
 
-## Install
+## 1. Install GRUB recovery
 
 ```bash
 git clone https://github.com/Red--Code/grub_snapper_auto_install.git
 cd grub_snapper_auto_install
-chmod +x install.sh
-sudo ./install.sh
+sudo bash ./install.sh
 ```
 
-When /home is a separate Btrfs subvolume, the installer creates a Snapper config named <root-config>_home (unless a suitable /home config already exists). It then creates one initial coordinated snapshot pair and records the two independent snapshot numbers in /etc/grub-snapper-restore-pairs.
+When `/home` is a separate Btrfs subvolume, the installer creates a Snapper config named `<root-config>_home` unless a suitable `/home` config already exists. It also creates an initial coordinated snapshot pair and records the two snapshot numbers in `/etc/grub-snapper-restore-pairs`.
 
-Inspect the detected configuration and generated menu:
+The recovery installer refreshes initramfs and GRUB. It does **not** install or enable the optional automatic snapshot updater.
+
+## 2. Install automatic snapshot-list updates (optional)
+
+From the repository directory:
 
 ```bash
-sudo cat /etc/grub-snapper-restore.conf
-sudo cat /etc/grub-snapper-restore-pairs
-grep -n -A8 -B2 'Snapper recovery' /boot/grub/grub.cfg
-systemctl status grub-snapper-restore-watch.service
+sudo bash ./snapshot-updater/install.sh
 ```
+
+This separate installer installs `inotify-tools`, adds a systemd service, and starts watching `/.snapshots` and `/home/.snapshots` when present.
+
+Check it with:
+
+```bash
+systemctl status grub-snapper-snapshot-updater.service
+```
+
+The updater refreshes the GRUB configuration after snapshot creation or deletion, so the next time GRUB opens it has the latest list. **GRUB cannot regenerate its menu while the menu is already open or precisely when a submenu is selected.**
+
+To remove only the updater:
+
+```bash
+sudo bash ./snapshot-updater/uninstall.sh
+```
+
+This does not remove Snapper, snapshots, or the GRUB recovery component.
 
 ## Create future coordinated snapshots
 
-Use this command whenever you want a matching recovery point for both root and home:
+When `/home` is a separate Btrfs subvolume, create a coordinated root + home recovery point with:
 
 ```bash
 sudo grub-snapper-create-pair
@@ -59,50 +84,45 @@ sudo grub-snapper-create-pair
 
 It creates a Snapper snapshot for each configured subvolume, records the pair (root snapshot number and home snapshot number), and refreshes GRUB. The two numbers can differ. The snapshots are created sequentially, not as one atomic cross-subvolume transaction.
 
-Ordinary Snapper timeline snapshots are not automatically paired. They will still appear in the root-only menu, but will not produce a combined root + home restore entry unless they are recorded as a coordinated pair.
+Ordinary Snapper snapshots are listed for root-only recovery. They do not produce a combined root + home entry unless they are recorded as a coordinated pair.
 
-## Restore choices
+## GRUB recovery menu
 
-1. **Inspect root snapshot** — boots the selected root snapshot into a read-only emergency shell. It is for inspection, not a normal desktop boot.
-2. **Restore root (KEEP /home)** — permanently replaces the root subvolume and leaves a separate /home subvolume untouched.
-3. **Restore root + /home** — permanently replaces both subvolumes using the exact pair recorded in /etc/grub-snapper-restore-pairs.
+The menu is organized as:
 
-The combined entry names both snapshot numbers so you can verify the pair before selecting it. Restore requires the explicit GRUB CONFIRM entry; there is no interactive initramfs confirmation prompt.
+- **1. Inspect snapshots (read-only)** — boots the selected root snapshot into a read-only emergency shell for inspection.
+- **2. Restore root only (keep separate /home)** — permanently replaces the root subvolume and leaves a separate `/home` subvolume untouched.
+- **3. Restore root + /home (DESTRUCTIVE)** — permanently replaces both subvolumes using the exact pair recorded in `/etc/grub-snapper-restore-pairs`.
+
+The combined entry shows both snapshot numbers and dates. The destructive entries are explicitly labeled. Select them only when you intend to replace the corresponding live subvolume(s).
 
 ## Safety limits
 
 - The current root and home are **not preserved** and no automatic backup is made.
-- Both selected snapshots are validated and staged before the current target subvolumes are deleted.
-- Snapper child snapshot subvolumes under each target's .snapshots tree are removed as required to delete the parent subvolume.
-- The restore engine refuses nested subvolumes outside the Snapper .snapshots tree.
-- A failure after deleting a current subvolume may require manual recovery from the initramfs shell.
-- The early version is not validated for multi-device Btrfs RAID, encrypted-root configurations, or unusual nested-subvolume layouts.
+- The restore engine validates and stages the selected snapshots before deleting the current target subvolumes.
+- Nested Snapper snapshot subvolumes under each target's `.snapshots` tree are removed as required to delete the parent subvolume.
+- The restore engine refuses nested subvolumes outside the Snapper `.snapshots` tree.
+- A failure after deleting a current subvolume may require recovery from external media.
+- Multi-device Btrfs RAID, encrypted-root configurations, and unusual nested-subvolume layouts are not validated.
 
-Keep independent backups and verify the selected snapshot pair before choosing a destructive entry.
+Keep independent backups and verify the selected snapshot(s) before choosing a destructive entry.
 
-## Uninstall
+## Uninstall GRUB recovery
 
-There is no automated uninstaller yet. To disable the feature:
+There is no automated recovery-component uninstaller yet. To disable the recovery entries and restore hook:
 
 ```bash
-sudo systemctl disable --now grub-snapper-restore-watch.service
-sudo rm -f /etc/systemd/system/grub-snapper-restore-watch.service
-sudo rm -f /usr/local/sbin/grub-snapper-restore-watch
-sudo systemctl disable --now grub-snapper-restore-update.path 2>/dev/null || true
-sudo rm -f /etc/systemd/system/grub-snapper-restore-update.path
-sudo rm -f /etc/systemd/system/grub-snapper-restore-update.service
 sudo rm -f /etc/grub.d/41_grub-snapper-restore
 sudo rm -f /etc/initramfs-tools/scripts/local-premount/grub-snapper-restore
 sudo rm -f /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 sudo rm -f /usr/local/sbin/grub-snapper-create-pair
 sudo rm -f /etc/grub-snapper-restore.conf
 sudo rm -f /etc/grub-snapper-restore-pairs
-sudo systemctl daemon-reload
 sudo update-initramfs -u -k all
 sudo update-grub
 ```
 
-This does not remove Snapper, its configurations, or any snapshots. In particular, it does not remove the automatically created /home Snapper config or its snapshots; review those separately before deleting them.
+This does not remove Snapper, its configurations, or any snapshots. It also does not remove the optional snapshot updater; use its own uninstaller if you installed it. Review the automatically created `/home` Snapper configuration separately before deleting it.
 
 ## License
 
