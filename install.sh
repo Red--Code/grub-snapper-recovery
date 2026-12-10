@@ -152,3 +152,4 @@ fi
 log "GRUB entries are refreshed when /.snapshots or /home/.snapshots changes."
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
 log "Destructive entries require typing RESTORE in initramfs before any subvolume is changed."
+log "SUCCESS: GRUB + Snapper recovery has been installed and configured successfully."
