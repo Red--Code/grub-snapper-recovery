@@ -9,8 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check Bash installer syntax
-        run: bash -n install.sh
+      - name: Check Bash script syntax
+        run: |
+          bash -n install.sh
+          bash -n scripts/grub-snapper-create-pair
       - name: Check POSIX shell script syntax
         run: |
           sh -n grub.d/41_grub-snapper-restore
