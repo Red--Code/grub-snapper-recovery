@@ -22,10 +22,18 @@ for arg in $CMDLINE; do
 done
 [ -n "$MODE" ] || exit 0
 
+LOG=/run/gsr-restore.log
+: > "$LOG"
+exec > "$LOG" 2>&1
 say(){ echo "[Snapper recovery] $*"; }
 fail(){
     say "FATAL: $*"
-    say "No further automatic changes will be made. Inspect this initramfs shell."
+    say "Full log: $LOG"
+    say "The restore has stopped. The error will remain visible for 30 seconds."
+    cat "$LOG" >/dev/console 2>/dev/null || true
+    sleep 30
+    say "Initramfs shell opened. Run: cat $LOG"
+    exec >/dev/console 2>&1
     while :; do /bin/sh; sleep 2; done
 }
 valid_id(){ case "$1" in ''|*[!0-9]*) return 1;; *) return 0;; esac; }
