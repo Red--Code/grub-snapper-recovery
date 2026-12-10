@@ -158,8 +158,8 @@ done
 EOF
 chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 
-systemctl disable --now grub-snapper-restore-watch.service >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/grub-snapper-restore-watch.service /usr/local/sbin/grub-snapper-restore-watch
+systemctl disable --now grub-snapper-restore-watch.service grub-snapper-restore-update.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/grub-snapper-restore-watch.service /etc/systemd/system/grub-snapper-restore-update.path /etc/systemd/system/grub-snapper-restore-update.service /usr/local/sbin/grub-snapper-restore-watch
 systemctl daemon-reload
 update-initramfs -u -k all
 update-grub
