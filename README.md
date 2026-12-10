@@ -4,14 +4,10 @@ This project adds an organized **Snapper Recovery** submenu to GRUB for Ubuntu s
 
 > **Experimental and destructive.** Test on a non-critical installation first and keep independent backups. A restore permanently replaces the selected Btrfs subvolume(s); this tool does not preserve the current root or home.
 
-## Components are separate
+## Components
 
-There are two independent components:
-
-- **GRUB recovery installer** — installs the GRUB menu generator and initramfs restore engine. It does not install a snapshot watcher or the `inotify-tools` package.
-- **Snapshot list updater** — optional, separately installed service that watches Snapper snapshot directories and runs `update-grub` after snapshots are created or removed.
-
-You can install, update, or uninstall the updater without reinstalling the GRUB recovery component.
+- **GRUB recovery installer** — installs the GRUB menu generator and initramfs restore engine.
+- **Manual snapshot-list refresh script** — runs `update-grub` on demand. It does not install a background service, watcher, or extra package.
 
 ## Features
 
@@ -46,33 +42,19 @@ sudo bash ./install.sh
 
 When `/home` is a separate Btrfs subvolume, the installer creates a Snapper config named `<root-config>_home` unless a suitable `/home` config already exists. It also creates an initial coordinated snapshot pair and records the two snapshot numbers in `/etc/grub-snapper-restore-pairs`.
 
-The recovery installer refreshes initramfs and GRUB. It does **not** install or enable the optional automatic snapshot updater.
+The recovery installer refreshes initramfs and GRUB during installation. It does **not** install or enable a background snapshot watcher.
 
-## 2. Install automatic snapshot-list updates (optional)
+## 2. Manually refresh the GRUB snapshot list
 
-From the repository directory:
-
-```bash
-sudo bash ./snapshot-updater/install.sh
-```
-
-This separate installer installs `inotify-tools`, adds a systemd service, and starts watching `/.snapshots` and `/home/.snapshots` when present.
-
-Check it with:
+Whenever you create or delete Snapper snapshots and want the GRUB recovery menu updated, run this from the repository directory:
 
 ```bash
-systemctl status grub-snapper-snapshot-updater.service
+sudo bash ./refresh-snapshots.sh
 ```
 
-The updater refreshes the GRUB configuration after snapshot creation or deletion, so the next time GRUB opens it has the latest list. **GRUB cannot regenerate its menu while the menu is already open or precisely when a submenu is selected.**
+The script regenerates `/boot/grub/grub.cfg` by running `update-grub`. The updated list is available the next time GRUB starts. There is no automatic refresh, watcher, or systemd service.
 
-To remove only the updater:
-
-```bash
-sudo bash ./snapshot-updater/uninstall.sh
-```
-
-This does not remove Snapper, snapshots, or the GRUB recovery component.
+GRUB cannot rebuild its menu while it is already open; run the script before rebooting.
 
 ## Create future coordinated snapshots
 
@@ -122,7 +104,7 @@ sudo update-initramfs -u -k all
 sudo update-grub
 ```
 
-This does not remove Snapper, its configurations, or any snapshots. It also does not remove the optional snapshot updater; use its own uninstaller if you installed it. Review the automatically created `/home` Snapper configuration separately before deleting it.
+This does not remove Snapper, its configurations, or any snapshots. Review the automatically created `/home` Snapper configuration separately before deleting it.
 
 ## License
 
