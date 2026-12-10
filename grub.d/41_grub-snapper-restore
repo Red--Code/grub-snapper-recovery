@@ -28,18 +28,18 @@ for id in $root_ids; do
         linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL/.snapshots/$id/snapshot ro systemd.unit=emergency.target systemd.mask=systemd-remount-fs.service
         initrd $INITRD_PATH
     }
-    menuentry 'Restore root from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
+    menuentry 'CONFIRM: Replace root with Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
         initrd $INITRD_PATH
     }
 EOF
     if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ]; then
         if snapshot_numbers "$HOME_CONFIG" | grep -qx "$id"; then
             cat <<EOF
-    menuentry 'Restore root + /home from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
+    menuentry 'CONFIRM: Replace root + /home with Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
         initrd $INITRD_PATH
     }
 EOF
