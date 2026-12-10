@@ -103,14 +103,41 @@ say "GRUB confirmation accepted; beginning destructive restore."
 
 # Stage snapshots at the Btrfs top level; deleting the old parent also deletes
 # the nested .snapshots directory that contains the source snapshot.
-ROOT_STAGE="/run/gsr-root/.gsr-stage-root-$$"
-[ ! -e "$ROOT_STAGE" ] || fail "Root staging path already exists."
+#
+# Use stable names: initramfs scripts can run with the same PID on every boot,
+# so adding $ does not reliably make a persistent Btrfs path unique.
+ROOT_STAGE="/run/gsr-root/.gsr-stage-root"
+HOME_STAGE="/run/gsr-home/.gsr-stage-home"
+
+cleanup_stage(){
+    stage=$1
+    label=$2
+
+    [ -e "$stage" ] || return 0
+    btrfs subvolume show "$stage" >/dev/null 2>&1 ||
+        fail "$label staging path exists but is not a Btrfs subvolume: $stage"
+
+    nested=$(btrfs subvolume list -o "$stage" 2>/dev/null)
+    [ -z "$nested" ] ||
+        fail "$label staging subvolume contains nested subvolumes; refusing to delete it."
+
+    say "Removing leftover $label staging subvolume."
+    btrfs subvolume delete "$stage" ||
+        fail "Could not remove leftover $label staging subvolume."
+}
+
+# The selected source snapshots were validated above. It is therefore safe
+# to discard a stale staging copy from an earlier interrupted attempt.
+cleanup_stage "$ROOT_STAGE" root
+if [ "$MODE" = root-home ]; then
+    cleanup_stage "$HOME_STAGE" /home
+fi
+
+# Stage every selected snapshot before deleting any current subvolume.
 btrfs subvolume snapshot "$ROOT_SNAPSHOT" "$ROOT_STAGE" || fail "Could not stage root snapshot."
 btrfs property set "$ROOT_STAGE" ro false || fail "Could not make staged root writable."
 
 if [ "$MODE" = root-home ]; then
-    HOME_STAGE="$HOME_MNT/.gsr-stage-home-$$"
-    [ ! -e "$HOME_STAGE" ] || fail "/home staging path already exists."
     btrfs subvolume snapshot "$HOME_SNAPSHOT" "$HOME_STAGE" || fail "Could not stage /home snapshot."
     btrfs property set "$HOME_STAGE" ro false || fail "Could not make staged /home writable."
 fi
