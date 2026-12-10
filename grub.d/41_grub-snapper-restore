@@ -65,7 +65,7 @@ while IFS="$(printf '\t')" read -r id date description; do
     [ -n "$label" ] || label="No description"
     date_label=$(clean_label "$date")
     cat <<EOF
-        menuentry 'Restore root #$id  |  $date_label  |  $label  [KEEP /home]' --class recovery {
+        menuentry 'CONFIRM: Restore root #$id  |  $date_label  |  $label  [KEEP /home]' --class recovery {
             search --no-floppy --fs-uuid --set=root $BOOT_UUID
             linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
             initrd $INITRD_PATH
@@ -96,7 +96,7 @@ GRUB_HOME_HEADER
             [ -n "$root_desc" ] || root_desc="No description"
             [ -n "$home_desc" ] || home_desc="No description"
             cat <<EOF
-        menuentry 'DESTRUCTIVE  |  root #$paired_root ($root_date) + home #$paired_home ($home_date)' --class recovery {
+        menuentry 'CONFIRM: DESTRUCTIVE  |  root #$paired_root ($root_date) + home #$paired_home ($home_date)' --class recovery {
             search --no-floppy --fs-uuid --set=root $BOOT_UUID
             linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$paired_root gsr_home_id=$paired_home gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
             initrd $INITRD_PATH
