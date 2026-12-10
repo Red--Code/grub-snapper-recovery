@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GRUB + Snapper destructive rollback installer for Ubuntu 26.0x / Btrfs.
+# GRUB + Snapper destructive rollback installer for Ubuntu 26.x / Btrfs.
 set -Eeuo pipefail
 
 APP=grub-snapper-restore
@@ -11,12 +11,15 @@ GENSCRIPT="$(dirname "$0")/grub.d/41_grub-snapper-restore"
 
 die(){ echo "ERROR: $*" >&2; exit 1; }
 log(){ printf '[%s] %s\n' "$APP" "$*"; }
+valid_subvol(){ [[ -n $1 && $1 != /* && $1 != *..* && $1 =~ ^[A-Za-z0-9._/-]+$ ]]; }
+
 [[ $EUID -eq 0 ]] || die "Run with sudo: sudo ./install.sh"
 [[ -r /etc/os-release ]] || die "Cannot identify operating system."
 . /etc/os-release
 [[ ${ID:-} == ubuntu ]] || die "This installer currently targets Ubuntu. Detected: ${PRETTY_NAME:-unknown}"
 command -v findmnt >/dev/null || die "util-linux/findmnt is required."
 command -v btrfs >/dev/null || die "btrfs-progs is required."
+command -v blkid >/dev/null || die "util-linux/blkid is required."
 command -v snapper >/dev/null || die "Snapper is required. Install/configure Snapper first."
 command -v update-grub >/dev/null || die "GRUB is not installed (update-grub missing)."
 [[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" ]] || die "Run this installer from the extracted project directory."
@@ -28,12 +31,16 @@ ROOT_UUID=$(blkid -s UUID -o value "$ROOT_SOURCE" 2>/dev/null || true)
 [[ -n $ROOT_UUID ]] || die "Could not determine the Btrfs UUID for $ROOT_SOURCE."
 ROOT_FSROOT=$(findmnt -nro FSROOT /)
 ROOT_SUBVOL=${ROOT_FSROOT#/}
-[[ -n $ROOT_SUBVOL && $ROOT_SUBVOL != "/" ]] || die "Could not safely determine the root subvolume path (findmnt FSROOT: $ROOT_FSROOT)."
+valid_subvol "$ROOT_SUBVOL" || die "Unsafe or unsupported root subvolume path: '$ROOT_FSROOT'."
+
+BOOT_SOURCE=$(findmnt -nro SOURCE /boot | sed 's/\[.*$//')
+BOOT_UUID=$(blkid -s UUID -o value "$BOOT_SOURCE" 2>/dev/null || true)
+[[ -n $BOOT_UUID ]] || die "Could not determine the filesystem UUID containing /boot."
 
 ROOT_CONFIG=""
 while IFS= read -r cfg; do
     [[ -f /etc/snapper/configs/"$cfg" ]] || continue
-    subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/["'"']/,"",$2); print $2; exit}' "/etc/snapper/configs/$cfg")
+    subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); gsub(/\047/,"",$2); print $2; exit}' "/etc/snapper/configs/$cfg")
     if [[ $subvol == "/" ]]; then ROOT_CONFIG=$cfg; break; fi
 done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
 [[ -n $ROOT_CONFIG ]] || die "No Snapper config with SUBVOLUME='/' found. Configure Snapper for / first."
@@ -44,15 +51,23 @@ HOME_UUID=""
 HOME_SUBVOL=""
 HOME_CONFIG=""
 if [[ $HOME_FSTYPE == btrfs ]]; then
-    HOME_SOURCE=$(findmnt -nro SOURCE /home | sed 's/\[.*$//')
-    HOME_UUID=$(blkid -s UUID -o value "$HOME_SOURCE" 2>/dev/null || true)
     HOME_FSROOT=$(findmnt -nro FSROOT /home)
-    HOME_SUBVOL=${HOME_FSROOT#/}
-    while IFS= read -r cfg; do
-        [[ -f /etc/snapper/configs/"$cfg" ]] || continue
-        subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/["'"']/,"",$2); print $2; exit}' "/etc/snapper/configs/$cfg")
-        if [[ $subvol == "/home" ]]; then HOME_CONFIG=$cfg; break; fi
-    done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
+    if [[ $HOME_FSROOT != "$ROOT_FSROOT" ]]; then
+        HOME_SUBVOL=${HOME_FSROOT#/}
+        valid_subvol "$HOME_SUBVOL" || die "Unsafe or unsupported /home subvolume path: '$HOME_FSROOT'."
+        # A nested /home would be deleted together with /; refuse rather than risk data loss.
+        [[ $HOME_SUBVOL != "$ROOT_SUBVOL/"* ]] || die "/home is nested inside the root subvolume. This layout is not supported safely."
+        HOME_SOURCE=$(findmnt -nro SOURCE /home | sed 's/\[.*$//')
+        HOME_UUID=$(blkid -s UUID -o value "$HOME_SOURCE" 2>/dev/null || true)
+        [[ -n $HOME_UUID ]] || die "Could not determine the Btrfs UUID for /home."
+        while IFS= read -r cfg; do
+            [[ -f /etc/snapper/configs/"$cfg" ]] || continue
+            subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); gsub(/\047/,"",$2); print $2; exit}' "/etc/snapper/configs/$cfg")
+            if [[ $subvol == "/home" ]]; then HOME_CONFIG=$cfg; break; fi
+        done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
+    else
+        HOME_FSTYPE="" # /home is part of the root subvolume, not a separate subvolume.
+    fi
 fi
 
 install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d
@@ -64,6 +79,7 @@ tmp=$(mktemp)
     printf 'ROOT_UUID=%q\n' "$ROOT_UUID"
     printf 'ROOT_SUBVOL=%q\n' "$ROOT_SUBVOL"
     printf 'ROOT_CONFIG=%q\n' "$ROOT_CONFIG"
+    printf 'BOOT_UUID=%q\n' "$BOOT_UUID"
     printf 'HOME_UUID=%q\n' "$HOME_UUID"
     printf 'HOME_SUBVOL=%q\n' "$HOME_SUBVOL"
     printf 'HOME_CONFIG=%q\n' "$HOME_CONFIG"
@@ -71,8 +87,6 @@ tmp=$(mktemp)
 install -m 0600 "$tmp" "$CONF"
 rm -f "$tmp"
 
-# Ensure the initramfs contains Btrfs tools needed before the real root is mounted.
-if ! grep -qE '^[[:space:]]* btrfs-progs([[:space:]]|$)' /etc/initramfs-tools/hooks/zz-grub-snapper-restore 2>/dev/null; then
 cat > /etc/initramfs-tools/hooks/zz-grub-snapper-restore <<'EOF'
 #!/bin/sh
 PREREQ=""
@@ -80,23 +94,21 @@ prereqs(){ echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0;; esac
 . /usr/share/initramfs-tools/hook-functions
 copy_exec /usr/bin/btrfs
-copy_exec /usr/sbin/btrfs
 copy_exec /usr/bin/blkid
 EOF
 chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
-fi
 
 update-initramfs -u -k all
 update-grub
 
 log "Installation complete."
-log "Root config: $ROOT_CONFIG ; Btrfs UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
+log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
 if [[ -n $HOME_CONFIG ]]; then
     log "Separate /home Snapper config detected: $HOME_CONFIG"
 elif [[ $HOME_FSTYPE == btrfs ]]; then
     log "Separate Btrfs /home found, but no Snapper config for /home; combined restore entries will be omitted."
 else
-    log "/home is not a separate Btrfs mount; it is included in root rollback."
+    log "/home is part of the root subvolume; root rollback also restores /home."
 fi
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
-log "Destructive entries require typing RESTORE in the initramfs before any subvolume is changed."
+log "Destructive entries require typing RESTORE in initramfs before any subvolume is changed."
