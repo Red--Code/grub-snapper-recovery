@@ -10,8 +10,8 @@ CONF=/etc/grub-snapper-restore.conf
 command -v snapper >/dev/null 2>&1 || exit 0
 
 snapshot_numbers() {
-    snapper -c "$1" list --columns number --no-headers 2>/dev/null |
-        awk '/^[[:space:]]*[0-9]+[[:space:]]*$/ {gsub(/[[:space:]]/,""); print}'
+    snapper -c "$1" list --columns number 2>/dev/null |
+        awk '$1 ~ /^[0-9]+$/ { print $1 }'
 }
 root_ids=$(snapshot_numbers "$ROOT_CONFIG" || true)
 [ -n "$root_ids" ] || exit 0
