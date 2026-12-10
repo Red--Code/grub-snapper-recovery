@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # GRUB menu generator. Installed as /etc/grub.d/41_grub-snapper-restore.
 set -eu
 CONF=/etc/grub-snapper-restore.conf
@@ -10,44 +10,101 @@ PAIRS=/etc/grub-snapper-restore-pairs
 [ -n "${KERNEL_PATH:-}" ] && [ -n "${INITRD_PATH:-}" ] || exit 0
 command -v snapper >/dev/null 2>&1 || exit 0
 
-snapshot_numbers() {
-    snapper -c "$1" list --columns number 2>/dev/null |
-        awk '$1 ~ /^[0-9]+$/ { print $1 }'
+# Snapper's table output is stable across supported versions. Keep only the
+# requested columns and sanitize text before placing it inside GRUB quotes.
+snapshot_rows() {
+    snapper -c "$1" list --columns number,date,description 2>/dev/null |
+    awk -F'|' '
+        $1 ~ /^[[:space:]]*[0-9]+[[:space:]]*$/ {
+            n=$1; d=$2; desc=$3
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", n)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", d)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", desc)
+            gsub(/[|]/, "/", desc)
+            gsub(/[\r\n\t]/, " ", desc)
+            print n "\t" d "\t" desc
+        }'
 }
-root_ids=$(snapshot_numbers "$ROOT_CONFIG" || true)
-[ -n "$root_ids" ] || exit 0
+
+clean_label() {
+    printf '%s' "$1" | sed "s/'/ /g; s/\\\\/ /g; s/|/ /g" | tr '\r\n' '  '
+}
+
+root_rows=$(snapshot_rows "$ROOT_CONFIG" || true)
+[ -n "$root_rows" ] || exit 0
 
 cat <<'GRUB_HEADER'
-submenu 'Snapper recovery' --class gnu-linux --class os {
+submenu 'Snapper Recovery' --class recovery --class gnu-linux --class os {
+    submenu '1. Inspect snapshots (read-only)' --class recovery {
 GRUB_HEADER
 
-for id in $root_ids; do
-    case "$id" in *[!0-9]*|'') continue;; esac
+while IFS="$(printf '\t')" read -r id date description; do
+    [ -n "$id" ] || continue
+    case "$id" in *[!0-9]*) continue;; esac
+    label=$(clean_label "$description")
+    [ -n "$label" ] || label="No description"
+    date_label=$(clean_label "$date")
     cat <<EOF
-    menuentry 'Inspect root snapshot #$id (read-only emergency shell)' --class recovery {
-        search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL/.snapshots/$id/snapshot ro systemd.unit=emergency.target systemd.mask=systemd-remount-fs.service
-        initrd $INITRD_PATH
-    }
-    menuentry 'CONFIRM: Restore root from snapshot #$id (KEEP /home)' --class recovery {
-        search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
-        initrd $INITRD_PATH
-    }
+        menuentry 'Root snapshot #$id  |  $date_label  |  $label' --class recovery {
+            search --no-floppy --fs-uuid --set=root $BOOT_UUID
+            linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL/.snapshots/$id/snapshot ro systemd.unit=emergency.target systemd.mask=systemd-remount-fs.service
+            initrd $INITRD_PATH
+        }
 EOF
-    if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ] && [ -r "$PAIRS" ]; then
+done <<< "$root_rows"
+
+cat <<'GRUB_ROOT_RESTORE'
+    }
+    submenu '2. Restore root only (keep separate /home)' --class recovery {
+GRUB_ROOT_RESTORE
+
+while IFS="$(printf '\t')" read -r id date description; do
+    [ -n "$id" ] || continue
+    case "$id" in *[!0-9]*) continue;; esac
+    label=$(clean_label "$description")
+    [ -n "$label" ] || label="No description"
+    date_label=$(clean_label "$date")
+    cat <<EOF
+        menuentry 'Restore root #$id  |  $date_label  |  $label  [KEEP /home]' --class recovery {
+            search --no-floppy --fs-uuid --set=root $BOOT_UUID
+            linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
+            initrd $INITRD_PATH
+        }
+EOF
+done <<< "$root_rows"
+
+echo '    }'
+
+if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] &&
+   [ -n "${HOME_SUBVOL:-}" ] && [ -r "$PAIRS" ]; then
+    home_rows=$(snapshot_rows "$HOME_CONFIG" || true)
+    if [ -n "$home_rows" ]; then
+        cat <<'GRUB_HOME_HEADER'
+    submenu '3. Restore root + /home (DESTRUCTIVE)' --class recovery {
+GRUB_HOME_HEADER
         while read -r paired_root paired_home; do
             case "$paired_root:$paired_home" in *[!0-9:]*|:*) continue;; esac
-            [ "$paired_root" = "$id" ] || continue
-            snapshot_numbers "$HOME_CONFIG" | grep -qx "$paired_home" || continue
+            root_row=$(printf '%s\n' "$root_rows" | awk -F'\t' -v id="$paired_root" '$1==id {print; exit}')
+            home_row=$(printf '%s\n' "$home_rows" | awk -F'\t' -v id="$paired_home" '$1==id {print; exit}')
+            [ -n "$root_row" ] && [ -n "$home_row" ] || continue
+            IFS="$(printf '\t')" read -r _ root_date root_desc <<< "$root_row"
+            IFS="$(printf '\t')" read -r _ home_date home_desc <<< "$home_row"
+            root_desc=$(clean_label "$root_desc")
+            home_desc=$(clean_label "$home_desc")
+            root_date=$(clean_label "$root_date")
+            home_date=$(clean_label "$home_date")
+            [ -n "$root_desc" ] || root_desc="No description"
+            [ -n "$home_desc" ] || home_desc="No description"
             cat <<EOF
-    menuentry 'CONFIRM: Restore root + /home (root #$paired_root, home #$paired_home) [DESTRUCTIVE]' --class recovery {
-        search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$paired_root gsr_home_id=$paired_home gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
-        initrd $INITRD_PATH
-    }
+        menuentry 'DESTRUCTIVE  |  root #$paired_root ($root_date) + home #$paired_home ($home_date)' --class recovery {
+            search --no-floppy --fs-uuid --set=root $BOOT_UUID
+            linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$paired_root gsr_home_id=$paired_home gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
+            initrd $INITRD_PATH
+        }
 EOF
         done < "$PAIRS"
+        echo '    }'
     fi
-done
+fi
+
 echo '}'
