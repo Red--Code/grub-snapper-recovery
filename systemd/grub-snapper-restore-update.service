@@ -1,7 +1,0 @@
-[Unit]
-Description=Regenerate GRUB Snapper recovery entries
-After=local-fs.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/update-grub
