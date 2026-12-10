@@ -8,6 +8,7 @@ GEN=/etc/grub.d/41_grub-snapper-restore
 HOOK=/etc/initramfs-tools/scripts/local-premount/grub-snapper-restore
 HOOKSCRIPT="$(dirname "$0")/initramfs/grub-snapper-restore"
 GENSCRIPT="$(dirname "$0")/grub.d/41_grub-snapper-restore"
+SYSTEMD_DIR="$(dirname "$0")/systemd"
 
 die(){ echo "ERROR: $*" >&2; exit 1; }
 log(){ printf '[%s] %s\n' "$APP" "$*"; }
@@ -22,6 +23,7 @@ command -v btrfs >/dev/null || die "btrfs-progs is required."
 command -v blkid >/dev/null || die "util-linux/blkid is required."
 command -v snapper >/dev/null || die "Snapper is required. Install/configure Snapper first."
 command -v update-grub >/dev/null || die "GRUB is not installed (update-grub missing)."
+command -v systemctl >/dev/null || die "systemd is required."
 [[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" ]] || die "Run this installer from the extracted project directory."
 
 ROOT_FSTYPE=$(findmnt -nro FSTYPE /)
@@ -46,16 +48,12 @@ done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
 [[ -n $ROOT_CONFIG ]] || die "No Snapper config with SUBVOLUME='/' found. Configure Snapper for / first."
 
 HOME_FSTYPE=$(findmnt -nro FSTYPE /home 2>/dev/null || true)
-HOME_SOURCE=""
-HOME_UUID=""
-HOME_SUBVOL=""
-HOME_CONFIG=""
+HOME_SOURCE="" HOME_UUID="" HOME_SUBVOL="" HOME_CONFIG=""
 if [[ $HOME_FSTYPE == btrfs ]]; then
     HOME_FSROOT=$(findmnt -nro FSROOT /home)
     if [[ $HOME_FSROOT != "$ROOT_FSROOT" ]]; then
         HOME_SUBVOL=${HOME_FSROOT#/}
         valid_subvol "$HOME_SUBVOL" || die "Unsafe or unsupported /home subvolume path: '$HOME_FSROOT'."
-        # A nested /home would be deleted together with /; refuse rather than risk data loss.
         [[ $HOME_SUBVOL != "$ROOT_SUBVOL/"* ]] || die "/home is nested inside the root subvolume. This layout is not supported safely."
         HOME_SOURCE=$(findmnt -nro SOURCE /home | sed 's/\[.*$//')
         HOME_UUID=$(blkid -s UUID -o value "$HOME_SOURCE" 2>/dev/null || true)
@@ -70,9 +68,11 @@ if [[ $HOME_FSTYPE == btrfs ]]; then
     fi
 fi
 
-install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d
+install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d /etc/systemd/system
 install -m 0755 "$GENSCRIPT" "$GEN"
 install -m 0755 "$HOOKSCRIPT" "$HOOK"
+install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.service" /etc/systemd/system/
+install -m 0644 "$SYSTEMD_DIR/grub-snapper-restore-update.path" /etc/systemd/system/
 
 tmp=$(mktemp)
 {
@@ -100,6 +100,8 @@ chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 
 update-initramfs -u -k all
 update-grub
+systemctl daemon-reload
+systemctl enable --now grub-snapper-restore-update.path
 
 log "Installation complete."
 log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
@@ -110,5 +112,6 @@ elif [[ $HOME_FSTYPE == btrfs ]]; then
 else
     log "/home is part of the root subvolume; root rollback also restores /home."
 fi
+log "GRUB entries are refreshed when /.snapshots or /home/.snapshots changes."
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
 log "Destructive entries require typing RESTORE in initramfs before any subvolume is changed."
