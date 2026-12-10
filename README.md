@@ -15,7 +15,7 @@ This project adds a **Snapper recovery** submenu to GRUB for Ubuntu systems usin
 - Installs grub-snapper-create-pair for creating future coordinated pairs.
 - Runs the restore engine from initramfs before the real root filesystem is mounted.
 - Stages selected snapshots outside the subvolumes being replaced before deleting either current target.
-- Watches Snapper snapshot directories and refreshes GRUB when they change.
+- Runs an inotify watcher that detects snapshot creation/removal and refreshes GRUB automatically. It debounces bursts of filesystem events before running `update-grub`.
 
 If /home is part of the root subvolume, restoring root naturally restores /home too; a separate combined entry is unnecessary.
 
@@ -23,7 +23,7 @@ If /home is part of the root subvolume, restoring root naturally restores /home 
 
 - Ubuntu 26.x with GRUB, systemd, and initramfs-tools.
 - Btrfs root mounted as a named subvolume (for example @).
-- btrfs-progs, snapper, util-linux, and working update-grub.
+- btrfs-progs, snapper, util-linux, `inotify-tools`, and working `update-grub`. The installer installs `inotify-tools` automatically on Ubuntu if it is missing.
 - An existing Snapper configuration with SUBVOLUME="/".
 - A working initramfs that can access the Btrfs block device by UUID.
 
@@ -46,7 +46,7 @@ Inspect the detected configuration and generated menu:
 sudo cat /etc/grub-snapper-restore.conf
 sudo cat /etc/grub-snapper-restore-pairs
 grep -n -A8 -B2 'Snapper recovery' /boot/grub/grub.cfg
-systemctl status grub-snapper-restore-update.path
+systemctl status grub-snapper-restore-watch.service
 ```
 
 ## Create future coordinated snapshots
@@ -85,7 +85,10 @@ Keep independent backups and verify the selected snapshot pair before choosing a
 There is no automated uninstaller yet. To disable the feature:
 
 ```bash
-sudo systemctl disable --now grub-snapper-restore-update.path
+sudo systemctl disable --now grub-snapper-restore-watch.service
+sudo rm -f /etc/systemd/system/grub-snapper-restore-watch.service
+sudo rm -f /usr/local/sbin/grub-snapper-restore-watch
+sudo systemctl disable --now grub-snapper-restore-update.path 2>/dev/null || true
 sudo rm -f /etc/systemd/system/grub-snapper-restore-update.path
 sudo rm -f /etc/systemd/system/grub-snapper-restore-update.service
 sudo rm -f /etc/grub.d/41_grub-snapper-restore
