@@ -97,12 +97,30 @@ rm -f "$tmp"
 
 cat > /etc/initramfs-tools/hooks/zz-grub-snapper-restore <<'EOF'
 #!/bin/sh
+
 PREREQ=""
-prereqs(){ echo "$PREREQ"; }
-case "$1" in prereqs) prereqs; exit 0;; esac
+
+prereqs() {
+    echo "$PREREQ"
+}
+
+case "$1" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
 . /usr/share/initramfs-tools/hook-functions
-copy_exec /usr/bin/btrfs
-copy_exec /usr/bin/blkid
+
+for binary in btrfs blkid; do
+    binary_path=$(command -v "$binary") || {
+        echo "ERROR: Required binary not found: $binary" >&2
+        exit 1
+    }
+
+    copy_exec "$binary_path" || exit 1
+done
 EOF
 chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 
