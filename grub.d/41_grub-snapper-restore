@@ -4,7 +4,9 @@ set -eu
 CONF=/etc/grub-snapper-restore.conf
 [ -r "$CONF" ] || exit 0
 . "$CONF"
-[ -n "${ROOT_UUID:-}" ] && [ -n "${ROOT_SUBVOL:-}" ] && [ -n "${ROOT_CONFIG:-}" ] && [ -n "${BOOT_UUID:-}" ] || exit 0
+[ -n "${ROOT_UUID:-}" ] && [ -n "${ROOT_SUBVOL:-}" ] &&
+[ -n "${ROOT_CONFIG:-}" ] && [ -n "${BOOT_UUID:-}" ] &&
+[ -n "${KERNEL_PATH:-}" ] && [ -n "${INITRD_PATH:-}" ] || exit 0
 command -v snapper >/dev/null 2>&1 || exit 0
 
 snapshot_numbers() {
@@ -23,19 +25,17 @@ for id in $root_ids; do
     cat <<EOF
     menuentry 'Restore root from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux /vmlinuz root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
-        initrd /initrd.img
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
+        initrd $INITRD_PATH
     }
 EOF
-    # Combined rollback is offered only for the same numeric snapshot ID in
-    # the separately configured /home Snapper config. No timestamp guessing.
     if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ]; then
         if snapshot_numbers "$HOME_CONFIG" | grep -qx "$id"; then
             cat <<EOF
     menuentry 'Restore root + /home from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux /vmlinuz root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
-        initrd /initrd.img
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
+        initrd $INITRD_PATH
     }
 EOF
         fi
