@@ -1,13 +1,14 @@
 # GRUB + Snapper destructive recovery for Ubuntu
 
-This project adds a **GRUB recovery submenu** for Ubuntu systems whose root filesystem is Btrfs and managed by Snapper. It creates initramfs-time restore entries so the root subvolume can be replaced before Ubuntu mounts it.
+This project adds a **Snapper recovery** submenu for Ubuntu systems whose root filesystem is Btrfs and managed by Snapper. It provides read-only emergency inspection entries and initramfs-time restore entries.
 
-> **Status: early/experimental.** The scripts have been committed and the shell syntax/systemd-unit checks pass in GitHub Actions, but they have not yet been validated against your machine or a representative range of Ubuntu 26 installations. Do not use the destructive entries on your only copy of important data until you have tested them and verified independent backups.
+> **Status: early/experimental.** Shell syntax and systemd-unit checks pass in GitHub Actions, but the scripts have not yet been validated against your machine or a representative range of Ubuntu 26 installations. Do not use the destructive entries on your only copy of important data until you have tested them and verified independent backups.
 
 ## What it currently does
 
 - Detects the active Btrfs root subvolume, its filesystem UUID, the filesystem containing `/boot`, the current GRUB kernel/initramfs path convention, and the Snapper configuration for `/`.
 - Adds a **Snapper recovery** submenu to GRUB.
+- Generates a read-only emergency-shell entry for each root Snapper snapshot. This is for inspecting files and diagnosing a failed update; it is not a normal graphical desktop boot.
 - Generates one destructive root-restore entry for each root Snapper snapshot.
 - Adds a root + separate `/home` restore entry only when a `/home` Snapper config exists and it contains the **same snapshot number** as the root config. It does not guess a matching snapshot by date.
 - Runs the restore engine from initramfs before the real root filesystem is mounted.
@@ -47,7 +48,7 @@ grep -n -A8 -B2 'Snapper recovery' /boot/grub/grub.cfg
 systemctl status grub-snapper-restore-update.path
 ```
 
-Reboot and choose **Snapper recovery** in GRUB. Select the desired restore entry. Read the initramfs warning carefully; type `RESTORE` only if you intend to permanently replace the selected subvolume.
+Reboot and choose **Snapper recovery** in GRUB. Choose **Inspect root snapshot** to enter a read-only emergency shell, or choose a restore entry to replace a subvolume. Read the initramfs warning carefully; type `RESTORE` only if you intend to permanently replace the selected subvolume.
 
 ## Separate /home behavior
 
@@ -66,12 +67,12 @@ It refuses targets containing nested subvolumes outside that Snapper tree (for e
 
 **The restore is destructive.** There is no automatic backup of the current root or home, and a failure after the old subvolume has been deleted may require manual recovery from the initramfs shell. Keep a separate backup and test on a non-critical installation first.
 
-This early version has not yet implemented read-only snapshot booting or a general-purpose rescue OS. It only adds the initramfs-based destructive restore entries described above. It is not yet validated for multi-device Btrfs RAID, encrypted-root configurations, unusual mount layouts, or systems with separate nested subvolumes other than Snapper's `.snapshots` tree.
+The read-only entry boots the selected snapshot into systemd's emergency target and masks the normal root-remount service. It is intended for inspection, not a fully operational desktop session. This early version is not yet validated for multi-device Btrfs RAID, encrypted-root configurations, unusual mount layouts, or systems with separate nested subvolumes other than Snapper's `.snapshots` tree. It does not install a separate rescue operating system.
 
 ## Files
 
 - `install.sh` — detects the current layout, installs the scripts, rebuilds initramfs and GRUB, and enables the watcher.
-- `grub.d/41_grub-snapper-restore` — generates GRUB restore entries.
+- `grub.d/41_grub-snapper-restore` — generates read-only inspection and destructive restore entries.
 - `initramfs/grub-snapper-restore` — performs the selected restore before mounting root.
 - `systemd/grub-snapper-restore-update.path` and `.service` — refresh GRUB when snapshot directories change.
 - `.github/workflows/validate.yml` — checks shell syntax and systemd unit syntax on pushes and pull requests.
