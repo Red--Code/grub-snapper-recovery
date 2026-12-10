@@ -23,6 +23,11 @@ GRUB_HEADER
 for id in $root_ids; do
     case "$id" in *[!0-9]*|'') continue;; esac
     cat <<EOF
+    menuentry 'Inspect root snapshot #$id (read-only emergency shell)' --class recovery {
+        search --no-floppy --fs-uuid --set=root $BOOT_UUID
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL/.snapshots/$id/snapshot ro systemd.unit=emergency.target systemd.mask=systemd-remount-fs.service
+        initrd $INITRD_PATH
+    }
     menuentry 'Restore root from Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
         linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
