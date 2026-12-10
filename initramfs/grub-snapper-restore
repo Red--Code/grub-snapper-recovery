@@ -7,10 +7,11 @@ case "$1" in prereqs) prereqs; exit 0;; esac
 
 CMDLINE=$(cat /proc/cmdline 2>/dev/null)
 MODE="" ROOT_ID="" ROOT_UUID="" ROOT_SUBVOL=""
-HOME_ID="" HOME_UUID="" HOME_SUBVOL=""
+HOME_ID="" HOME_UUID="" HOME_SUBVOL="" CONFIRM=""
 for arg in $CMDLINE; do
     case "$arg" in
         gsr_mode=*) MODE=${arg#gsr_mode=} ;;
+        gsr_confirm=*) CONFIRM=${arg#gsr_confirm=} ;;
         gsr_root_id=*) ROOT_ID=${arg#gsr_root_id=} ;;
         gsr_root_uuid=*) ROOT_UUID=${arg#gsr_root_uuid=} ;;
         gsr_root_subvol=*) ROOT_SUBVOL=${arg#gsr_root_subvol=} ;;
@@ -89,9 +90,8 @@ say "Root snapshot: #$ROOT_ID -> /$ROOT_SUBVOL"
 if [ "$MODE" = root-home ]; then say "/home snapshot: #$HOME_ID -> /$HOME_SUBVOL"; fi
 say "THIS PERMANENTLY REPLACES THE SELECTED SUBVOLUME(S)."
 say "No backup of the current root or home will be made."
-echo "To continue, type exactly: RESTORE"
-IFS= read -r answer
-[ "$answer" = RESTORE ] || fail "Confirmation did not match. No subvolumes were changed."
+[ "$CONFIRM" = RESTORE ] || fail "Missing confirmation token. Reboot and select the explicit CONFIRM restore entry in GRUB."
+say "GRUB confirmation accepted; beginning destructive restore."
 
 # Stage snapshots at the Btrfs top level; deleting the old parent also deletes
 # the nested .snapshots directory that contains the source snapshot.
