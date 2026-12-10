@@ -1,18 +1,13 @@
 #!/bin/sh
 # Runs in initramfs local-premount, before the real root filesystem is mounted.
-# It is intentionally opt-in: normal boots do nothing.
+# It is opt-in: normal boots do nothing.
 PREREQ=""
 prereqs(){ echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0;; esac
 
 CMDLINE=$(cat /proc/cmdline 2>/dev/null)
-MODE=""
-ROOT_ID=""
-ROOT_UUID=""
-ROOT_SUBVOL=""
-HOME_ID=""
-HOME_UUID=""
-HOME_SUBVOL=""
+MODE="" ROOT_ID="" ROOT_UUID="" ROOT_SUBVOL=""
+HOME_ID="" HOME_UUID="" HOME_SUBVOL=""
 for arg in $CMDLINE; do
     case "$arg" in
         gsr_mode=*) MODE=${arg#gsr_mode=} ;;
@@ -29,18 +24,11 @@ done
 say(){ echo "[Snapper recovery] $*"; }
 fail(){
     say "FATAL: $*"
-    say "The root filesystem has NOT been restored. Rebooting is disabled."
-    while :; do
-        echo "You may inspect this initramfs shell. Type 'reboot -f' to restart."
-        /bin/sh
-        sleep 2
-    done
+    say "No further automatic changes will be made. Inspect this initramfs shell."
+    while :; do /bin/sh; sleep 2; done
 }
 valid_id(){ case "$1" in ''|*[!0-9]*) return 1;; *) return 0;; esac; }
-valid_relpath(){
-    case "$1" in ''|/*|*..*|*//* ) return 1;; esac
-    return 0
-}
+valid_relpath(){ case "$1" in ''|/*|*..*|*//*|*[!A-Za-z0-9._/-]*) return 1;; esac; return 0; }
 valid_uuid(){ case "$1" in ''|*[!A-Fa-f0-9-]*) return 1;; *) return 0;; esac; }
 
 valid_id "$ROOT_ID" || fail "Invalid root snapshot ID."
@@ -61,11 +49,10 @@ ROOT_BASE="/run/gsr-root/$ROOT_SUBVOL"
 ROOT_SNAPSHOT="$ROOT_BASE/.snapshots/$ROOT_ID/snapshot"
 [ -d "$ROOT_BASE" ] || fail "Root subvolume '$ROOT_SUBVOL' does not exist."
 btrfs subvolume show "$ROOT_BASE" >/dev/null 2>&1 || fail "Root target is not a Btrfs subvolume."
-[ -d "$ROOT_SNAPSHOT" ] || fail "Root snapshot #$ROOT_ID was not found at $ROOT_SNAPSHOT."
+[ -d "$ROOT_SNAPSHOT" ] || fail "Root snapshot #$ROOT_ID was not found."
 btrfs subvolume show "$ROOT_SNAPSHOT" >/dev/null 2>&1 || fail "Root snapshot path is not a Btrfs subvolume."
 
 HOME_MNT=""
-HOME_STAGE=""
 if [ "$MODE" = root-home ]; then
     HOME_DEV="/dev/disk/by-uuid/$HOME_UUID"
     [ -e "$HOME_DEV" ] || fail "/home device UUID $HOME_UUID is not present."
@@ -80,6 +67,23 @@ if [ "$MODE" = root-home ]; then
     btrfs subvolume show "$HOME_SNAPSHOT" >/dev/null 2>&1 || fail "/home snapshot is not a Btrfs subvolume."
 fi
 
+# Reject any nested subvolume outside Snapper's .snapshots tree. Such mounts
+# need their own rollback policy and must never be silently deleted.
+check_children(){
+    base=$1
+    subvol=$2
+    children=$(btrfs subvolume list -o "$base" 2>/dev/null |
+        awk '{for(i=1;i<=NF;i++) if($i=="path"){print $(i+1); break}}')
+    for child in $children; do
+        case "$child" in
+            "$subvol/.snapshots"|"$subvol/.snapshots/"*) ;;
+            *) fail "Unsupported nested subvolume '$child' under '$subvol'. Nothing has been changed.";;
+        esac
+    done
+}
+check_children "$ROOT_BASE" "$ROOT_SUBVOL"
+if [ "$MODE" = root-home ]; then check_children "$HOME_BASE" "$HOME_SUBVOL"; fi
+
 say "Selected operation: $MODE"
 say "Root snapshot: #$ROOT_ID -> /$ROOT_SUBVOL"
 if [ "$MODE" = root-home ]; then say "/home snapshot: #$HOME_ID -> /$HOME_SUBVOL"; fi
@@ -89,8 +93,8 @@ echo "To continue, type exactly: RESTORE"
 IFS= read -r answer
 [ "$answer" = RESTORE ] || fail "Confirmation did not match. No subvolumes were changed."
 
-# Stage each selected snapshot at the Btrfs top level first. This is essential:
-# deleting the old root also deletes its nested .snapshots directory.
+# Stage snapshots at the Btrfs top level; deleting the old parent also deletes
+# the nested .snapshots directory that contains the source snapshot.
 ROOT_STAGE="/run/gsr-root/.gsr-stage-root-$$"
 [ ! -e "$ROOT_STAGE" ] || fail "Root staging path already exists."
 btrfs subvolume snapshot "$ROOT_SNAPSHOT" "$ROOT_STAGE" || fail "Could not stage root snapshot."
@@ -103,7 +107,27 @@ if [ "$MODE" = root-home ]; then
     btrfs property set "$HOME_STAGE" ro false || fail "Could not make staged /home writable."
 fi
 
-say "Staged snapshot(s). Replacing current subvolume(s)..."
+delete_snapper_children(){
+    base=$1
+    subvol=$2
+    mnt=$3
+    children=$(btrfs subvolume list -o "$base" 2>/dev/null |
+        awk '{for(i=1;i<=NF;i++) if($i=="path"){print $(i+1); break}}' |
+        sort -r)
+    for child in $children; do
+        case "$child" in
+            "$subvol/.snapshots"|"$subvol/.snapshots/"*) ;;
+            *) fail "Unexpected nested subvolume '$child'; refusing deletion.";;
+        esac
+        btrfs subvolume delete "$mnt/$child" || fail "Could not remove nested Snapper subvolume '$child'."
+    done
+}
+delete_snapper_children "$ROOT_BASE" "$ROOT_SUBVOL" /run/gsr-root
+if [ "$MODE" = root-home ]; then
+    delete_snapper_children "$HOME_BASE" "$HOME_SUBVOL" "$HOME_MNT"
+fi
+
+say "Replacing current subvolume(s)..."
 btrfs subvolume delete "$ROOT_BASE" || fail "Could not delete old root subvolume."
 btrfs subvolume snapshot "$ROOT_STAGE" "$ROOT_BASE" || fail "Could not install restored root subvolume."
 btrfs property set "$ROOT_BASE" ro false || fail "Could not set restored root writable."
