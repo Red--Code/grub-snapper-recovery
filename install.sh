@@ -90,7 +90,7 @@ if [[ $HOME_FSTYPE == btrfs ]]; then
             log "Creating Snapper configuration '$HOME_CONFIG' for separate /home..."
             snapper -c "$HOME_CONFIG" create-config /home ||
                 die "Could not create a Snapper configuration for /home."
-            home_cfg_subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); gsub(/\047/,"",$2); print $2; exit}' "/etc/snapper/configs/$HOME_CONFIG")
+            home_cfg_subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); print $2; exit}' "/etc/snapper/configs/$HOME_CONFIG")
             [[ $home_cfg_subvol == "/home" ]] ||
                 die "New /home Snapper config has unexpected SUBVOLUME='$home_cfg_subvol'."
         fi
