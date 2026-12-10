@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Create a coordinated root + /home Snapper snapshot pair.
+set -Eeuo pipefail
+CONF=/etc/grub-snapper-restore.conf
+PAIRS=/etc/grub-snapper-restore-pairs
+die(){ echo "ERROR: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "Run with sudo."
+[[ -r $CONF ]] || die "Missing $CONF; run the installer first."
+. "$CONF"
+[[ -n ${ROOT_CONFIG:-} && -n ${HOME_CONFIG:-} ]] || die "Separate root and /home Snapper configs are required."
+command -v snapper >/dev/null || die "Snapper is not installed."
+touch "$PAIRS"
+chmod 0600 "$PAIRS"
+
+# Create /home first. Record the pair only after both snapshots succeed.
+home_id=$(snapper -c "$HOME_CONFIG" create --description "Coordinated root+home snapshot" --print-number)
+[[ $home_id =~ ^[0-9]+$ ]] || die "Could not obtain /home snapshot number."
+root_id=$(snapper -c "$ROOT_CONFIG" create --description "Coordinated root+home snapshot" --print-number)
+[[ $root_id =~ ^[0-9]+$ ]] || die "Could not obtain root snapshot number; an unpaired /home snapshot may remain (#$home_id)."
+
+tmp=$(mktemp)
+awk -v r="$root_id" -v h="$home_id" 'NF>=2 && !($1==r && $2==h) {print}' "$PAIRS" > "$tmp"
+printf '%s %s\n' "$root_id" "$home_id" >> "$tmp"
+install -m 0600 "$tmp" "$PAIRS"
+rm -f "$tmp"
+echo "Created coordinated snapshot pair: root #$root_id, /home #$home_id"
+echo "Refreshing GRUB..."
+update-grub
