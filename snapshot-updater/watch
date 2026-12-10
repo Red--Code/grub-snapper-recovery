@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Refresh GRUB when Snapper creates or removes snapshot directories.
+set -Eeuo pipefail
+
+WATCH_PATHS=()
+[[ -d /.snapshots ]] && WATCH_PATHS+=(/.snapshots)
+[[ -d /home/.snapshots ]] && WATCH_PATHS+=(/home/.snapshots)
+
+if (("${#WATCH_PATHS[@]}" == 0)); then
+    echo "No Snapper .snapshots directories found." >&2
+    exit 1
+fi
+
+echo "Watching: ${WATCH_PATHS[*]}"
+# One snapshot operation can emit several events; debounce them into one update.
+inotifywait --monitor --quiet --event create,delete,moved_to,moved_from \
+    --format '%e %w%f' "${WATCH_PATHS[@]}" |
+while IFS= read -r event; do
+    echo "Snapshot change: $event"
+    sleep 1
+    while IFS= read -r -t 1 _; do :; done
+    echo "Running update-grub..."
+    /usr/sbin/update-grub
+done
