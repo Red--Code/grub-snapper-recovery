@@ -1,0 +1,19 @@
+name: Validate scripts
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Bash installer syntax
+        run: bash -n install.sh
+      - name: Check POSIX shell script syntax
+        run: |
+          sh -n grub.d/41_grub-snapper-restore
+          sh -n initramfs/grub-snapper-restore
+      - name: Verify systemd units
+        run: systemd-analyze verify systemd/grub-snapper-restore-update.path systemd/grub-snapper-restore-update.service
