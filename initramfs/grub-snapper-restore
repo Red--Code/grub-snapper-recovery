@@ -146,15 +146,27 @@ delete_snapper_children(){
     base=$1
     subvol=$2
     mnt=$3
+
+    # Btrfs queues subvolume deletion asynchronously. Delete deepest paths
+    # first and wait for each deletion to finish before deleting its parent.
     children=$(btrfs subvolume list -o "$base" 2>/dev/null |
         awk '{for(i=1;i<=NF;i++) if($i=="path"){print $(i+1); break}}' |
         sort -r)
+
     for child in $children; do
         case "$child" in
             "$subvol/.snapshots"|"$subvol/.snapshots/"*) ;;
             *) fail "Unexpected nested subvolume '$child'; refusing deletion.";;
         esac
-        btrfs subvolume delete "$mnt/$child" || fail "Could not remove nested Snapper subvolume '$child'."
+
+        say "Deleting nested Snapper subvolume: $child"
+        btrfs subvolume delete "$mnt/$child" ||
+            fail "Could not queue deletion of nested Snapper subvolume '$child'."
+
+        # Do not try to delete a containing subvolume while its child
+        # deletion is still pending in the Btrfs transaction.
+        btrfs subvolume sync "$mnt" ||
+            fail "Could not wait for deletion of nested Snapper subvolume '$child'."
     done
 }
 delete_snapper_children "$ROOT_BASE" "$ROOT_SUBVOL" /run/gsr-root
