@@ -1,0 +1,123 @@
+#!/bin/sh
+# Runs in initramfs local-premount, before the real root filesystem is mounted.
+# It is intentionally opt-in: normal boots do nothing.
+PREREQ=""
+prereqs(){ echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+
+CMDLINE=$(cat /proc/cmdline 2>/dev/null)
+MODE=""
+ROOT_ID=""
+ROOT_UUID=""
+ROOT_SUBVOL=""
+HOME_ID=""
+HOME_UUID=""
+HOME_SUBVOL=""
+for arg in $CMDLINE; do
+    case "$arg" in
+        gsr_mode=*) MODE=${arg#gsr_mode=} ;;
+        gsr_root_id=*) ROOT_ID=${arg#gsr_root_id=} ;;
+        gsr_root_uuid=*) ROOT_UUID=${arg#gsr_root_uuid=} ;;
+        gsr_root_subvol=*) ROOT_SUBVOL=${arg#gsr_root_subvol=} ;;
+        gsr_home_id=*) HOME_ID=${arg#gsr_home_id=} ;;
+        gsr_home_uuid=*) HOME_UUID=${arg#gsr_home_uuid=} ;;
+        gsr_home_subvol=*) HOME_SUBVOL=${arg#gsr_home_subvol=} ;;
+    esac
+done
+[ -n "$MODE" ] || exit 0
+
+say(){ echo "[Snapper recovery] $*"; }
+fail(){
+    say "FATAL: $*"
+    say "The root filesystem has NOT been restored. Rebooting is disabled."
+    while :; do
+        echo "You may inspect this initramfs shell. Type 'reboot -f' to restart."
+        /bin/sh
+        sleep 2
+    done
+}
+valid_id(){ case "$1" in ''|*[!0-9]*) return 1;; *) return 0;; esac; }
+valid_relpath(){
+    case "$1" in ''|/*|*..*|*//* ) return 1;; esac
+    return 0
+}
+valid_uuid(){ case "$1" in ''|*[!A-Fa-f0-9-]*) return 1;; *) return 0;; esac; }
+
+valid_id "$ROOT_ID" || fail "Invalid root snapshot ID."
+valid_uuid "$ROOT_UUID" || fail "Invalid root Btrfs UUID."
+valid_relpath "$ROOT_SUBVOL" || fail "Invalid root subvolume path."
+case "$MODE" in root|root-home) ;; *) fail "Unknown restore mode '$MODE'.";; esac
+if [ "$MODE" = root-home ]; then
+    valid_id "$HOME_ID" || fail "Invalid /home snapshot ID."
+    valid_uuid "$HOME_UUID" || fail "Invalid /home Btrfs UUID."
+    valid_relpath "$HOME_SUBVOL" || fail "Invalid /home subvolume path."
+fi
+
+ROOT_DEV="/dev/disk/by-uuid/$ROOT_UUID"
+[ -e "$ROOT_DEV" ] || fail "Root device UUID $ROOT_UUID is not present."
+mkdir -p /run/gsr-root
+mount -t btrfs -o subvolid=5 "$ROOT_DEV" /run/gsr-root || fail "Cannot mount root Btrfs top-level."
+ROOT_BASE="/run/gsr-root/$ROOT_SUBVOL"
+ROOT_SNAPSHOT="$ROOT_BASE/.snapshots/$ROOT_ID/snapshot"
+[ -d "$ROOT_BASE" ] || fail "Root subvolume '$ROOT_SUBVOL' does not exist."
+btrfs subvolume show "$ROOT_BASE" >/dev/null 2>&1 || fail "Root target is not a Btrfs subvolume."
+[ -d "$ROOT_SNAPSHOT" ] || fail "Root snapshot #$ROOT_ID was not found at $ROOT_SNAPSHOT."
+btrfs subvolume show "$ROOT_SNAPSHOT" >/dev/null 2>&1 || fail "Root snapshot path is not a Btrfs subvolume."
+
+HOME_MNT=""
+HOME_STAGE=""
+if [ "$MODE" = root-home ]; then
+    HOME_DEV="/dev/disk/by-uuid/$HOME_UUID"
+    [ -e "$HOME_DEV" ] || fail "/home device UUID $HOME_UUID is not present."
+    mkdir -p /run/gsr-home
+    mount -t btrfs -o subvolid=5 "$HOME_DEV" /run/gsr-home || fail "Cannot mount /home Btrfs top-level."
+    HOME_MNT=/run/gsr-home
+    HOME_BASE="$HOME_MNT/$HOME_SUBVOL"
+    HOME_SNAPSHOT="$HOME_BASE/.snapshots/$HOME_ID/snapshot"
+    [ -d "$HOME_BASE" ] || fail "/home subvolume '$HOME_SUBVOL' does not exist."
+    btrfs subvolume show "$HOME_BASE" >/dev/null 2>&1 || fail "/home target is not a Btrfs subvolume."
+    [ -d "$HOME_SNAPSHOT" ] || fail "/home snapshot #$HOME_ID was not found."
+    btrfs subvolume show "$HOME_SNAPSHOT" >/dev/null 2>&1 || fail "/home snapshot is not a Btrfs subvolume."
+fi
+
+say "Selected operation: $MODE"
+say "Root snapshot: #$ROOT_ID -> /$ROOT_SUBVOL"
+if [ "$MODE" = root-home ]; then say "/home snapshot: #$HOME_ID -> /$HOME_SUBVOL"; fi
+say "THIS PERMANENTLY REPLACES THE SELECTED SUBVOLUME(S)."
+say "No backup of the current root or home will be made."
+echo "To continue, type exactly: RESTORE"
+IFS= read -r answer
+[ "$answer" = RESTORE ] || fail "Confirmation did not match. No subvolumes were changed."
+
+# Stage each selected snapshot at the Btrfs top level first. This is essential:
+# deleting the old root also deletes its nested .snapshots directory.
+ROOT_STAGE="/run/gsr-root/.gsr-stage-root-$$"
+[ ! -e "$ROOT_STAGE" ] || fail "Root staging path already exists."
+btrfs subvolume snapshot "$ROOT_SNAPSHOT" "$ROOT_STAGE" || fail "Could not stage root snapshot."
+btrfs property set "$ROOT_STAGE" ro false || fail "Could not make staged root writable."
+
+if [ "$MODE" = root-home ]; then
+    HOME_STAGE="$HOME_MNT/.gsr-stage-home-$$"
+    [ ! -e "$HOME_STAGE" ] || fail "/home staging path already exists."
+    btrfs subvolume snapshot "$HOME_SNAPSHOT" "$HOME_STAGE" || fail "Could not stage /home snapshot."
+    btrfs property set "$HOME_STAGE" ro false || fail "Could not make staged /home writable."
+fi
+
+say "Staged snapshot(s). Replacing current subvolume(s)..."
+btrfs subvolume delete "$ROOT_BASE" || fail "Could not delete old root subvolume."
+btrfs subvolume snapshot "$ROOT_STAGE" "$ROOT_BASE" || fail "Could not install restored root subvolume."
+btrfs property set "$ROOT_BASE" ro false || fail "Could not set restored root writable."
+btrfs subvolume delete "$ROOT_STAGE" || say "Warning: could not remove temporary root staging subvolume."
+
+if [ "$MODE" = root-home ]; then
+    btrfs subvolume delete "$HOME_BASE" || fail "Could not delete old /home subvolume."
+    btrfs subvolume snapshot "$HOME_STAGE" "$HOME_BASE" || fail "Could not install restored /home subvolume."
+    btrfs property set "$HOME_BASE" ro false || fail "Could not set restored /home writable."
+    btrfs subvolume delete "$HOME_STAGE" || say "Warning: could not remove temporary /home staging subvolume."
+fi
+
+sync
+say "Restore completed. Unmounting and rebooting..."
+umount /run/gsr-root 2>/dev/null || true
+[ -z "$HOME_MNT" ] || umount "$HOME_MNT" 2>/dev/null || true
+reboot -f
