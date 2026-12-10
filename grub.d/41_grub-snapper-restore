@@ -2,6 +2,7 @@
 # GRUB menu generator. Installed as /etc/grub.d/41_grub-snapper-restore.
 set -eu
 CONF=/etc/grub-snapper-restore.conf
+PAIRS=/etc/grub-snapper-restore-pairs
 [ -r "$CONF" ] || exit 0
 . "$CONF"
 [ -n "${ROOT_UUID:-}" ] && [ -n "${ROOT_SUBVOL:-}" ] &&
@@ -34,16 +35,19 @@ for id in $root_ids; do
         initrd $INITRD_PATH
     }
 EOF
-    if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ]; then
-        if snapshot_numbers "$HOME_CONFIG" | grep -qx "$id"; then
+    if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] && [ -n "${HOME_SUBVOL:-}" ] && [ -r "$PAIRS" ]; then
+        while read -r paired_root paired_home; do
+            case "$paired_root:$paired_home" in *[!0-9:]*|:*) continue;; esac
+            [ "$paired_root" = "$id" ] || continue
+            snapshot_numbers "$HOME_CONFIG" | grep -qx "$paired_home" || continue
             cat <<EOF
-    menuentry 'CONFIRM: Replace root + /home with Snapper snapshot #$id (DESTRUCTIVE)' --class recovery {
+    menuentry 'CONFIRM: Restore root + /home (root #$paired_root, home #$paired_home) [DESTRUCTIVE]' --class recovery {
         search --no-floppy --fs-uuid --set=root $BOOT_UUID
-        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id gsr_home_id=$id gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
+        linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$paired_root gsr_home_id=$paired_home gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
         initrd $INITRD_PATH
     }
 EOF
-        fi
+        done < "$PAIRS"
     fi
 done
 echo '}'
