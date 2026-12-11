@@ -1,0 +1,38 @@
+# Snapper Recovery Linux image
+
+This directory builds a separate Ubuntu live recovery ISO. It is not the installed
+system's initramfs and does not depend on the installed system's userspace.
+
+## Build
+
+On an Ubuntu build host, install the build dependencies:
+
+```bash
+sudo apt install live-build debootstrap xorriso
+sudo bash ./build-recovery-iso.sh
+```
+
+The default target is Ubuntu 26.04 (Resolute), amd64. Override with
+`DIST=` or `ARCH=` if required. The generated ISO is written to
+`recovery-image/snapper-recovery.iso`; it is a build artifact and should not
+be committed to Git.
+
+## Current functionality
+
+- Boots as a standalone Ubuntu live environment using Casper.
+- Includes its own kernel, Snapper, Btrfs tools and dialog UI.
+- Scans Btrfs filesystems and discovers installed roots containing Snapper
+  configuration files.
+- Lists snapshots using each installed root's existing configuration.
+- Does not create, edit or delete Snapper configuration.
+- Does not modify snapshots or perform a restore.
+
+## Not implemented yet
+
+Temporary boot from a selected snapshot and permanent restore are deliberately
+not offered. Permanent restore requires a verified backup-first transaction,
+including explicit handling of nested Btrfs subvolumes such as
+`@/.snapshots`. The current UI is inspection-only.
+
+The image must be built and boot-tested before an installer or GRUB entry is
+enabled. Do not use this experimental image as the only recovery mechanism.
