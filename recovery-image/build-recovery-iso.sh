@@ -61,7 +61,7 @@ lb config \
     --distribution "$DIST" \
     --architectures "$ARCH" \
     --binary-images iso-hybrid \
-    --bootloader grub \
+    --bootloader grub2 \
     --initramfs casper \
     --archive-areas "main universe" \
     --apt-recommends false \
