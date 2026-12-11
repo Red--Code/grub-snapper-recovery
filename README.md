@@ -1,6 +1,6 @@
-# GRUB + Snapper recovery for Ubuntu on Btrfs
+# GRUB Snapper Recovery
 
-This project adds a **Snapper Recovery** submenu to GRUB and a small Snapper-capable recovery shell inside the Ubuntu initramfs.
+A GRUB-integrated Snapper recovery environment for Ubuntu and other `initramfs-tools`-based systems using Btrfs. It boots a standalone BusyBox recovery shell with Snapper available, without requiring a systemd service or background watcher.
 
 > **Experimental.** The recovery console is intended for inspection and manual Snapper operations. The old permanent-restore engine is not exposed in GRUB because it does not yet satisfy the project's backup-first safety requirement. Do not manually invoke its legacy destructive modes.
 
@@ -50,7 +50,7 @@ It does not create a Snapper configuration for `/home`. Btrfs Assistant or the a
 
 ## Boot the Snapper recovery console
 
-At GRUB, open **Snapper Recovery → Inspect snapshots (read-only) → Snapper recovery console (BusyBox initramfs)**.
+At GRUB, open **Snapper Recovery → Recovery tools and snapshots → Snapper recovery console (BusyBox initramfs)**.
 
 The shell provides a `snapper` function preconfigured for the detected root subvolume and root Snapper configuration:
 
@@ -109,3 +109,11 @@ This does not remove Snapper, its configurations, or any snapshots.
 ## License
 
 No license has been selected yet. Until one is added, normal copyright restrictions apply.
+
+
+## Credits
+
+- **Project owner and maintainer:** [Red--Code](https://github.com/Red--Code).
+- **AI-assisted design and implementation:** [ChatGPT by OpenAI](https://openai.com/) (GPT-6) assisted with the recovery architecture, shell-script and initramfs integration, GRUB menu changes, documentation, and troubleshooting.
+
+The repository owner remains responsible for reviewing, testing, maintaining, and releasing the project. AI assistance is not a substitute for testing on the target hardware and filesystem.
