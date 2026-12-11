@@ -99,10 +99,18 @@ target hardware**. Treat the entry as experimental until tested end-to-end.
 
 ## Safety
 
-No permanent restore option is exposed. A safe implementation must preserve the
-current root as an independently bootable backup, verify the backup, handle
-nested subvolumes such as `@/.snapshots`, and validate the restored system
-before changing the boot configuration.
+The root-only restore action requires typing `RESTORE`. It creates a
+writable staging snapshot, recreates the current root's nested Btrfs
+subvolumes (including `@/.snapshots`) in that staging tree, then moves the
+original root to an `@.snapper-backup-*` subvolume before activating the
+selected snapshot. The old root and its nested snapshots are retained; the
+restore engine does not delete them. A separate `/home` subvolume is not
+replaced by root-only restore.
+
+This restore path is new and **must be tested on a disposable Btrfs VM first**.
+The combined root + `/home` restore is not implemented. Keep an independent
+backup and do not rely on this experimental image as your only recovery
+mechanism.
 
 Do not experiment with destructive Btrfs operations on your only copy of
 important data. Keep an independent backup and test the recovery medium before
