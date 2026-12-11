@@ -62,7 +62,8 @@ for item in "${candidates[@]}"; do
     top=${item%%|*}
     subvol=${item#*|}
     root="$WORK/root-$candidate_index"
-    source=$(findmnt -nro SOURCE "$top" | sed 's/\\[.*$//')
+    source=$(findmnt -nro SOURCE "$top")
+    source=${source%%\[*}
     mkdir -p "$root"
 
     if [[ "$subvol" == "__TOP__" ]]; then
@@ -78,7 +79,7 @@ for item in "${candidates[@]}"; do
         if [[ -d "$root/etc/snapper/configs" ]]; then
             for cfg in "$root"/etc/snapper/configs/*; do
                 [[ -f "$cfg" ]] || continue
-                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\\1/p' "$cfg" | head -n1)
+                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg" | head -n1)
                 [[ "$config_subvol" == "/" ]] || continue
                 found+=("$root|$display_subvol|${cfg##*/}")
             done
