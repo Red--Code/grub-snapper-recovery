@@ -14,8 +14,8 @@ jobs:
           bash -n install.sh
           bash -n scripts/grub-snapper-create-pair
           bash -n refresh-snapshots.sh
+          bash -n grub.d/41_grub-snapper-restore
       - name: Check POSIX shell script syntax
         run: |
-          sh -n grub.d/41_grub-snapper-restore
           sh -n initramfs/grub-snapper-restore
           sh -n initramfs/hooks/zz-grub-snapper-restore
