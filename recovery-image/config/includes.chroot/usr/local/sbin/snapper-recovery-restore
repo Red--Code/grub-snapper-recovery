@@ -23,19 +23,13 @@ stage_path=""
 root_deleted=0
 
 cleanup() {
-    local rc=$?
     if (( mounted )); then
         sync
         umount "$top" 2>/dev/null || true
     fi
     rmdir "$top" 2>/dev/null || true
-    # Before destructive deletion begins, remove an unused staging snapshot.
-    # After the old root is deleted, never remove the staged replacement:
-    # it may be the only remaining copy of the selected snapshot.
-    if (( rc != 0 && root_deleted == 0 )) && [[ -n "$stage_path" ]] &&
-       mountpoint -q "$top" 2>/dev/null; then
-        btrfs subvolume delete "$stage_path" >/dev/null 2>&1 || true
-    fi
+    # Never delete a staged snapshot on failure. If deletion has started,
+    # that staged copy may be the only remaining way to recover the root.
 }
 trap cleanup EXIT
 
