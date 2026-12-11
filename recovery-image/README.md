@@ -24,6 +24,11 @@ unpacking and configuring them.
 The optional Memtest86+ boot entry is disabled; it is not needed for Snapper
 recovery and otherwise triggers a separate binary-stage package installation.
 
+The image builder selects `--bootloader grub2`. The plain `grub` setting in
+Ubuntu's packaged live-build selects the obsolete `grub-legacy` package and
+fails on current Ubuntu. The GRUB2 path uses `grub-pc` to create the BIOS El
+Torito boot image. UEFI boot support has not yet been verified or enabled.
+
 Ubuntu's `live-build 3.0~a57-1ubuntu54` adds a redundant `/bin/true`
 symlink for the merged-`/usr` alias while the same helper already creates a
 functional `start-stop-daemon` shell stub with a heredoc. On merged-`/usr`
