@@ -8,7 +8,7 @@ shopt -s nullglob
 
 # Pressing e in a menu invokes its Edit action.
 cat >"$WORK/dialogrc" <<'DIALOGRC'
-bindkey menu e HELP
+bindkey menu \e HELP
 DIALOGRC
 export DIALOGRC="$WORK/dialogrc"
 
