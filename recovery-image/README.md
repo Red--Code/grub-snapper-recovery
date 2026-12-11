@@ -2,7 +2,7 @@
 
 This directory builds a standalone Ubuntu Casper live recovery ISO. It does
 **not** use `live-build`: the builder creates a minimal root filesystem with
-`debootstrap`, installs packages inside that chroot, creates a SquashFS
+`mmdebstrap`, installs packages inside that chroot, creates a SquashFS
 filesystem, and assembles a hybrid GRUB2 ISO with `grub-mkrescue`.
 
 ## Build host dependencies
@@ -11,20 +11,21 @@ On an Ubuntu amd64 build host:
 
 ```bash
 sudo apt update
-sudo apt install debootstrap xorriso squashfs-tools grub-common grub-pc-bin grub-efi-amd64-bin
+sudo apt install mmdebstrap xorriso squashfs-tools grub-common grub-pc-bin grub-efi-amd64-bin mtools
 sudo bash ./build-recovery-iso.sh
 ```
 
 The default target is Ubuntu 26.04 (Resolute), amd64. Override the release or
-architecture mirror with environment variables, for example:
+mirror with environment variables, for example:
 
 ```bash
 sudo DIST=resolute MIRROR=http://archive.ubuntu.com/ubuntu bash ./build-recovery-iso.sh
 ```
 
 The build downloads and installs packages inside an isolated root filesystem.
-APT is configured for up to **8 parallel downloads**. It does not patch or
-modify the host's dpkg or live-build files.
+APT is configured for up to **8 parallel downloads**. Downloaded packages are
+retained in `build/apt-cache` and reused on subsequent builds. The builder does
+not patch or modify the host's dpkg or live-build files.
 
 Generated files:
 
@@ -33,15 +34,26 @@ Generated files:
 
 Intermediate root filesystem and ISO staging files are kept under
 `recovery-image/build/`. Re-running the script recreates only its generated
-`build/rootfs`, `build/iso`, and ISO output; it does not alter source
-configuration.
+`build/rootfs`, `build/iso`, and ISO output; the package cache and source
+configuration are preserved.
 
 ## Boot support
 
 The ISO is assembled with GRUB2 for legacy BIOS and x86_64 UEFI. The build
 requires both `/usr/lib/grub/i386-pc` and
-`/usr/lib/grub/x86_64-efi` on the build host. This produces a hybrid ISO,
-but actual booting still needs to be tested on physical BIOS and UEFI systems.
+`/usr/lib/grub/x86_64-efi` on the build host. The ISO has been booted in
+VirtualBox from virtual optical media.
+
+The repository also provides an EFI-partition installer:
+`sudo ./scripts/install-efi.sh` from the repository root. It copies the ISO
+to `EFI/SnapperRecovery/recovery.iso`, adds a separate GRUB menu generator,
+and regenerates GRUB. The ESP must already be mounted and have enough free
+space. See the root README for installation and removal instructions.
+
+**Important:** booting this ISO as a file through GRUB loopback is not yet
+validated end-to-end. The installer labels the entry experimental until
+physical-hardware testing confirms the complete GRUB → ISO → Casper → live
+system path.
 
 ## Current functionality
 
@@ -60,5 +72,5 @@ not offered. Permanent restore requires a verified backup-first transaction,
 including explicit handling of nested Btrfs subvolumes such as
 `@/.snapshots`. The current UI is inspection-only.
 
-The image must be built and boot-tested before an installer or GRUB entry is
-enabled. Do not use this experimental image as the only recovery mechanism.
+Do not use this experimental image as the only recovery mechanism. Test it
+with independent backups before relying on it.
