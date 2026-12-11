@@ -111,4 +111,5 @@ while true; do
     dialog --title "Snapshots: $subvol / $cfg" --msgbox "$output" 22 90
 done
 
-dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build." 10 76
+dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build. You are being returned to a recovery shell." 10 76
+exec bash
