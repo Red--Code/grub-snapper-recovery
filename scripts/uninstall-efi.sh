@@ -25,9 +25,14 @@ read -r FSTYPE _ < <(findmnt -rn -o FSTYPE,SOURCE --target "$ESP_MOUNT")
 if [[ -e "$GRUB_SCRIPT" ]]; then
     grep -q 'Managed by GRUB Snapper Recovery' "$GRUB_SCRIPT" ||
         die "Refusing to remove an unrecognized $GRUB_SCRIPT"
-    rm -f -- "$GRUB_SCRIPT"
+elif [[ -e "$ESP_MOUNT/EFI/SnapperRecovery/recovery.iso" ]]; then
+    die "Found the ISO but no managed GRUB entry; refusing to remove an unverified file."
+else
+    log "Snapper Recovery EFI integration is not installed."
+    exit 0
 fi
 
+rm -f -- "$GRUB_SCRIPT"
 rm -f -- "$ESP_MOUNT/EFI/SnapperRecovery/recovery.iso"
 rmdir --ignore-fail-on-non-empty "$ESP_MOUNT/EFI/SnapperRecovery" 2>/dev/null || true
 
