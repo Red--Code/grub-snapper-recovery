@@ -17,11 +17,11 @@ message() {
     dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76
 }
 
-command -v dialog >/dev/null || { echo "dialog is required"; exec bash; }
-command -v btrfs >/dev/null || { message "btrfs-progs is missing."; exec bash; }
+command -v dialog >/dev/null || { echo "dialog is required"; bash; exit; }
+command -v btrfs >/dev/null || { message "btrfs-progs is missing."; bash; exit; }
 
 mapfile -t devices < <(blkid -t TYPE=btrfs -o device | sort -u)
-(("${#devices[@]}" > 0)) || { message "No Btrfs filesystems were found."; exec bash; }
+(("${#devices[@]}" > 0)) || { message "No Btrfs filesystems were found."; bash; exit; }
 
 roots=()
 for dev in "${devices[@]}"; do
@@ -35,6 +35,7 @@ done
 
 candidates=()
 for top in "${roots[@]}"; do
+    candidates+=("$top|__TOP__")
     while IFS= read -r subvol; do
         [[ -n "$subvol" ]] || continue
         [[ "$subvol" == *'/.snapshots/'* ]] && continue
