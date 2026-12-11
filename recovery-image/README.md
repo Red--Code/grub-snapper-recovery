@@ -62,17 +62,24 @@ system path.
 - Scans Btrfs filesystems and discovers installed roots containing Snapper
   configuration files.
 - Lists snapshots using each installed root's existing configuration.
-- Offers a guarded root-only restore action from a selected snapshot.
-- Preserves the previous root under an `@.snapper-backup-*` subvolume and
-  recreates nested subvolumes (including `@/.snapshots`) in the staged root.
+- Offers a guarded destructive Btrfs-root restore from a selected snapshot.
+- Stages the selected snapshot outside the root, then deletes the old root and
+  all nested subvolumes before activating the staged snapshot. It retains no backup.
 - Does not create, edit or delete Snapper configuration.
 
 ## Not implemented yet
 
 Temporary boot from a selected snapshot and combined root + `/home` restore
-are not implemented. The root-only restore path is new and has not yet been
-validated on a disposable Btrfs test filesystem. Test it in a VM with
+are not implemented. The destructive root restore path is new and has not yet been validated on a
+disposable Btrfs test filesystem. Test it in a VM with
 disposable virtual disks before using it on real data.
 
+The restore confirmation requires typing `ERASE ROOT`. It deletes the old
+root, nested subvolumes (including nested `/home`) and old Snapper history.
+The EFI partition, partition table and partitions outside the selected Btrfs
+filesystem remain untouched. No old-root backup is retained. If activation
+fails after deletion, the staged snapshot is left at the Btrfs top-level for
+manual recovery; do not reboot until it is activated.
+
 Do not use this experimental image as the only recovery mechanism. Test it
-with independent backups before relying on it.
+with independent backups on a disposable Btrfs VM before relying on it.
