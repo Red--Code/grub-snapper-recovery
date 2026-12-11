@@ -67,6 +67,7 @@ lb config \
     --apt-recommends false \
     --apt-options "--yes -oAPT::Get::Max-Parallel-Downloads=8" \
     --debian-installer false \
+    --memtest none \
     --iso-application "Snapper Recovery Linux" \
     --iso-volume "SNAPPER_RECOVERY" \
     --bootappend-live "boot=casper hostname=snapper-recovery username=recovery quiet"
