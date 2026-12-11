@@ -7,6 +7,7 @@ CONF=/etc/grub-snapper-restore.conf
 GEN=/etc/grub.d/41_grub-snapper-restore
 HOOK=/etc/initramfs-tools/scripts/local-premount/grub-snapper-restore
 HOOKSCRIPT="$(dirname "$0")/initramfs/grub-snapper-restore"
+HOOKFILESCRIPT="$(dirname "$0")/initramfs/hooks/zz-grub-snapper-restore"
 GENSCRIPT="$(dirname "$0")/grub.d/41_grub-snapper-restore"
 PAIR_SCRIPT="$(dirname "$0")/scripts/grub-snapper-create-pair"
 PAIR_BIN=/usr/local/sbin/grub-snapper-create-pair
@@ -34,8 +35,7 @@ command -v btrfs >/dev/null || die "btrfs-progs is required."
 command -v blkid >/dev/null || die "util-linux/blkid is required."
 command -v snapper >/dev/null || die "Snapper is required. Install/configure Snapper first."
 command -v update-grub >/dev/null || die "GRUB is not installed (update-grub missing)."
-command -v systemctl >/dev/null || die "systemd is required."
-[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" && -f "$PAIR_SCRIPT" ]] || die "Run this installer from the extracted project directory."
+[[ -f "$GENSCRIPT" && -f "$HOOKSCRIPT" && -f "$HOOKFILESCRIPT" && -f "$PAIR_SCRIPT" ]] || die "Run this installer from the extracted project directory."
 
 ROOT_FSTYPE=$(findmnt -nro FSTYPE /)
 [[ $ROOT_FSTYPE == btrfs ]] || die "The active / filesystem is '$ROOT_FSTYPE', not Btrfs."
@@ -81,27 +81,16 @@ if [[ $HOME_FSTYPE == btrfs ]]; then
             if [[ $subvol == "/home" ]]; then HOME_CONFIG=$cfg; break; fi
         done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
 
-        # Automatically configure Snapper for a separate /home when needed.
-        if [[ -z $HOME_CONFIG ]]; then
-            HOME_CONFIG="${ROOT_CONFIG}_home"
-            [[ ! -e "/etc/snapper/configs/$HOME_CONFIG" ]] ||
-                die "Snapper config name '$HOME_CONFIG' already exists but is not configured for /home. Resolve it manually."
-            log "Creating Snapper configuration '$HOME_CONFIG' for separate /home..."
-            snapper -c "$HOME_CONFIG" create-config /home ||
-                die "Could not create a Snapper configuration for /home."
-            home_cfg_subvol=$(awk -F= '/^[[:space:]]*SUBVOLUME=/{gsub(/"/,"",$2); print $2; exit}' "/etc/snapper/configs/$HOME_CONFIG")
-            [[ $home_cfg_subvol == "/home" ]] ||
-                die "New /home Snapper config has unexpected SUBVOLUME='$home_cfg_subvol'."
-        fi
     else
         HOME_FSTYPE="" # /home is part of the root subvolume, not a separate subvolume.
     fi
 fi
 
-install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/grub.d /etc/systemd/system /usr/local/sbin
+install -d -m 0755 /etc/initramfs-tools/scripts/local-premount /etc/initramfs-tools/hooks /etc/grub.d /usr/local/sbin
 install -m 0755 "$GENSCRIPT" "$GEN"
 install -m 0755 "$PAIR_SCRIPT" "$PAIR_BIN"
 install -m 0755 "$HOOKSCRIPT" "$HOOK"
+install -m 0755 "$HOOKFILESCRIPT" /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 
 tmp=$(mktemp)
 {
@@ -129,42 +118,13 @@ if [[ -n $HOME_CONFIG ]]; then
     fi
 fi
 
-cat > /etc/initramfs-tools/hooks/zz-grub-snapper-restore <<'EOF'
-#!/bin/sh
-
-PREREQ=""
-
-prereqs() {
-    echo "$PREREQ"
-}
-
-case "$1" in
-    prereqs)
-        prereqs
-        exit 0
-        ;;
-esac
-
-. /usr/share/initramfs-tools/hook-functions
-
-for binary in btrfs blkid; do
-    binary_path=$(command -v "$binary") || {
-        echo "ERROR: Required binary not found: $binary" >&2
-        exit 1
-    }
-
-    copy_exec "$binary_path" || exit 1
-done
-EOF
 chmod 0755 /etc/initramfs-tools/hooks/zz-grub-snapper-restore
 
-systemctl disable --now grub-snapper-restore-watch.service grub-snapper-restore-update.path >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/grub-snapper-restore-watch.service /etc/systemd/system/grub-snapper-restore-update.path /etc/systemd/system/grub-snapper-restore-update.service /usr/local/sbin/grub-snapper-restore-watch
-systemctl daemon-reload
 update-initramfs -u -k all
 update-grub
 
 log "Installation complete."
+log "The recovery initramfs includes Snapper and the existing root config; no systemd service or watcher is installed."
 log "Root config: $ROOT_CONFIG ; UUID: $ROOT_UUID ; subvolume: $ROOT_SUBVOL"
 log "Boot UUID: $BOOT_UUID ; kernel: $KERNEL_PATH ; initramfs: $INITRD_PATH"
 if [[ -n $HOME_CONFIG ]]; then
@@ -175,7 +135,7 @@ elif [[ $HOME_FSTYPE == btrfs ]]; then
 else
     log "/home is part of the root subvolume; root rollback also restores /home."
 fi
-log "Snapshot-list auto-refresh is a separate optional component; install it with snapshot-updater/install.sh."
+log "Snapshot list refresh remains manual; run sudo ./refresh-snapshots.sh after creating or deleting snapshots."
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
 log "Destructive restore requires selecting the explicit CONFIRM entry in the GRUB recovery submenu; no initramfs typing is required."
 log "SUCCESS: GRUB + Snapper recovery has been installed and configured successfully."
