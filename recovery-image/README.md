@@ -21,6 +21,9 @@ The build configures APT to fetch up to **8 packages in parallel**. APT resolves
 and downloads the archives for each install transaction before `dpkg` begins
 unpacking and configuring them.
 
+The optional Memtest86+ boot entry is disabled; it is not needed for Snapper
+recovery and otherwise triggers a separate binary-stage package installation.
+
 Ubuntu's `live-build 3.0~a57-1ubuntu54` adds a redundant `/bin/true`
 symlink for the merged-`/usr` alias while the same helper already creates a
 functional `start-stop-daemon` shell stub with a heredoc. On merged-`/usr`
