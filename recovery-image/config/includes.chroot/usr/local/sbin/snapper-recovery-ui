@@ -205,10 +205,10 @@ Description: $description"
 
         details=${snapshot_details[$selected_snapshot]-"Details unavailable for snapshot $selected_snapshot."}
         action=$(dialog --clear --title "Snapshot $selected_snapshot: $display_subvol / $cfg" \
-            --menu "Choose an action. Restore replaces the installed root but preserves /home and nested subvolumes." \
+            --menu "Choose an action. Destructive restore replaces the Btrfs root and deletes its nested subvolumes." \
             16 90 6 \
             "DETAILS" "View snapshot details" \
-            "RESTORE_ROOT" "Restore system root (preserve /home)" \
+            "RESTORE_ROOT" "Destructively replace Btrfs root" \
             3>&1 1>&2 2>&3) || continue
 
         if [[ "$action" == "DETAILS" ]]; then
@@ -230,9 +230,9 @@ Description: $description"
             fi
 
             typed=$(dialog --clear --title "DESTRUCTIVE RESTORE" \
-                --inputbox "This replaces the installed root with snapshot $selected_snapshot.\n/home and current nested subvolumes are preserved.\nThe current root is retained as a recovery backup.\n\nType RESTORE exactly to continue:" \
+                --inputbox "DESTRUCTIVE: replace the Btrfs root with snapshot $selected_snapshot.\nThe current root, nested subvolumes, /home if nested here, and old Snapper history will be DELETED.\nEFI and partitions outside this Btrfs filesystem are untouched.\nThere will be NO old-root backup.\n\nType ERASE ROOT exactly to continue:" \
                 14 88 "" 3>&1 1>&2 2>&3) || continue
-            [[ "$typed" == "RESTORE" ]] || {
+            [[ "$typed" == "ERASE ROOT" ]] || {
                 message "Confirmation did not match. Nothing was changed."
                 continue
             }
@@ -244,16 +244,16 @@ Description: $description"
 
             restore_output=""
             restore_status=0
-            restore_output=$(/usr/local/sbin/snapper-recovery-restore "$source" "$subvol" "$selected_snapshot" 2>&1) || restore_status=$?
+            restore_output=$(/usr/local/sbin/snapper-recovery-restore "$source" "$subvol" "$selected_snapshot" --confirm-destructive 2>&1) || restore_status=$?
             if (( restore_status == 0 )); then
                 cleanup
                 trap - EXIT
-                message "$restore_output\n\nThe restored system is ready for a reboot. The previous root remains in the Btrfs recovery backup subvolume."
+                message "$restore_output\n\nThe restored root is ready for a reboot. The old root and its nested subvolumes were deleted."
                 exec /bin/bash -i
             fi
 
             mount -t btrfs -o "ro,subvol=$subvol" "$source" "$root" 2>/dev/null || true
-            message "Restore failed; inspect the diagnostic below. The restore engine attempts to leave the original root in place or reactivate it if the final rename fails.\n\n$restore_output"
+            message "Restore failed; inspect the diagnostic below. The operation is destructive; if the old root was already deleted, the staged snapshot may need manual activation.\n\n$restore_output"
             continue
         fi
     done
