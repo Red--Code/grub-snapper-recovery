@@ -49,14 +49,14 @@ also applies.
 From the repository root, after building the ISO:
 
 ```bash
-sudo ./scripts/install-efi.sh
+sudo bash ./scripts/install-efi.sh
 ```
 
 If the ESP is mounted somewhere other than `/boot/efi` or `/efi`, pass its
 mount point explicitly:
 
 ```bash
-sudo ./scripts/install-efi.sh /path/to/efi
+sudo bash ./scripts/install-efi.sh /path/to/efi
 ```
 
 The installer creates a separate `/etc/grub.d/41_snapper-recovery` script and
@@ -66,7 +66,7 @@ scripts. It refuses to overwrite an existing recovery installation.
 To remove the integration:
 
 ```bash
-sudo ./scripts/uninstall-efi.sh
+sudo bash ./scripts/uninstall-efi.sh
 ```
 
 The uninstaller removes only the dedicated GRUB script and
