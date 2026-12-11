@@ -7,7 +7,7 @@ case "$1" in prereqs) prereqs; exit 0;; esac
 
 CMDLINE=$(cat /proc/cmdline 2>/dev/null)
 MODE="" ROOT_ID="" ROOT_UUID="" ROOT_SUBVOL=""
-HOME_ID="" HOME_UUID="" HOME_SUBVOL="" CONFIRM=""
+HOME_ID="" HOME_UUID="" HOME_SUBVOL="" CONFIRM="" ROOT_CONFIG=""
 for arg in $CMDLINE; do
     case "$arg" in
         gsr_mode=*) MODE=${arg#gsr_mode=} ;;
@@ -15,6 +15,7 @@ for arg in $CMDLINE; do
         gsr_root_id=*) ROOT_ID=${arg#gsr_root_id=} ;;
         gsr_root_uuid=*) ROOT_UUID=${arg#gsr_root_uuid=} ;;
         gsr_root_subvol=*) ROOT_SUBVOL=${arg#gsr_root_subvol=} ;;
+        gsr_root_config=*) ROOT_CONFIG=${arg#gsr_root_config=} ;;
         gsr_home_id=*) HOME_ID=${arg#gsr_home_id=} ;;
         gsr_home_uuid=*) HOME_UUID=${arg#gsr_home_uuid=} ;;
         gsr_home_subvol=*) HOME_SUBVOL=${arg#gsr_home_subvol=} ;;
@@ -39,6 +40,44 @@ fail(){
 valid_id(){ case "$1" in ''|*[!0-9]*) return 1;; *) return 0;; esac; }
 valid_relpath(){ case "$1" in ''|/*|*..*|*//*|*[!A-Za-z0-9@._/-]*) return 1;; esac; return 0; }
 valid_uuid(){ case "$1" in ''|*[!A-Fa-f0-9-]*) return 1;; *) return 0;; esac; }
+valid_config(){ case "$1" in ''|*[!A-Za-z0-9_.-]*) return 1;; *) return 0;; esac; }
+
+# Standalone Snapper recovery console. This runs inside initramfs (BusyBox),
+# before the installed root is mounted. Snapper is invoked without D-Bus and
+# targets the installed root via its supported --root option.
+if [ "$MODE" = snapper-shell ]; then
+    valid_uuid "$ROOT_UUID" || fail "Invalid root Btrfs UUID."
+    valid_relpath "$ROOT_SUBVOL" || fail "Invalid root subvolume path."
+    valid_config "$ROOT_CONFIG" || fail "Invalid Snapper configuration name."
+    [ -x /usr/bin/snapper ] || [ -x /bin/snapper ] || fail "Snapper was not included in this initramfs."
+    [ -r "/etc/snapper/configs/$ROOT_CONFIG" ] || fail "Snapper config '$ROOT_CONFIG' was not copied into initramfs."
+
+    ROOT_DEV="/dev/disk/by-uuid/$ROOT_UUID"
+    [ -e "$ROOT_DEV" ] || fail "Root device UUID $ROOT_UUID is not present."
+    mkdir -p /run/gsr-root
+    mount -t btrfs -o subvolid=5 "$ROOT_DEV" /run/gsr-root || fail "Cannot mount root Btrfs top-level."
+    ROOT_BASE="/run/gsr-root/$ROOT_SUBVOL"
+    [ -d "$ROOT_BASE" ] || fail "Root subvolume '$ROOT_SUBVOL' does not exist."
+    btrfs subvolume show "$ROOT_BASE" >/dev/null 2>&1 || fail "Root target is not a Btrfs subvolume."
+
+    export GSR_ROOT="$ROOT_BASE"
+    export GSR_CONFIG="$ROOT_CONFIG"
+    export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+    say "Snapper recovery console is ready."
+    say "Existing configuration: $ROOT_CONFIG"
+    say "Target root: $ROOT_BASE"
+    say "No Snapper configuration has been created or changed."
+    say "Example: snapper --no-dbus --root \"$GSR_ROOT\" -c \"$GSR_CONFIG\" list"
+    say "Use --no-dbus and --root for Snapper commands in this recovery shell."
+    snapper --no-dbus --root "$ROOT_BASE" -c "$ROOT_CONFIG" list || fail "Snapper could not read the selected configuration and snapshots."
+    say "Interactive shell: type 'exit' to reboot."
+    exec </dev/console >/dev/console 2>&1
+    PS1='snapper-recovery# ' /bin/sh -i
+    say "Recovery shell exited; rebooting."
+    sync
+    reboot -f
+    exit 0
+fi
 
 valid_id "$ROOT_ID" || fail "Invalid root snapshot ID."
 valid_uuid "$ROOT_UUID" || fail "Invalid root Btrfs UUID."
