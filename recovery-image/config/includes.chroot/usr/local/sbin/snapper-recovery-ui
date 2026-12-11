@@ -6,6 +6,13 @@ WORK=/run/snapper-recovery
 mkdir -p "$WORK"
 shopt -s nullglob
 
+# In the snapshot menu, lowercase "e" invokes the Help action for the
+# highlighted item; the menu labels that action "Edit".
+cat >"$WORK/dialogrc" <<'DIALOGRC'
+bindkey menu e HELP
+DIALOGRC
+export DIALOGRC="$WORK/dialogrc"
+
 cleanup() {
     while IFS= read -r mp; do
         umount "$mp" 2>/dev/null || true
@@ -106,24 +113,34 @@ while true; do
 
     while true; do
         list_file="$WORK/snapshots.txt"
-        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description >"$list_file" 2>"$WORK/snapper-error"; then
+        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,type,pre-number,date,user,cleanup,description >"$list_file" 2>"$WORK/snapper-error"; then
             message "Could not list snapshots:\n$(cat "$WORK/snapper-error")"
             break
         fi
 
         snapshot_choices=("0" "Back to configuration list")
-        while IFS='|' read -r number date description; do
+        declare -A snapshot_description=()
+        declare -A snapshot_details=()
+        while IFS='|' read -r number type pre_number date user cleanup description; do
             [[ "$number" =~ ^[0-9]+$ ]] || continue
             snapshot_choices+=("$number" "$date  $description")
+            snapshot_description["$number"]=$description
+            snapshot_details["$number"]="Snapshot: $number
+Type: $type
+Pre-snapshot: ${pre_number:--}
+Date: $date
+User: $user
+Cleanup: ${cleanup:--}
+Description: $description"
         done < <(
             awk -F'|' '
-                NR > 2 && NF >= 3 {
-                    for (i = 1; i <= 3; i++) {
+                NR > 2 && NF >= 7 {
+                    for (i = 1; i <= 7; i++) {
                         gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
                     }
                     if ($1 ~ /^[0-9]+$/) {
-                        gsub(/[|]/, " ", $3)
-                        printf "%s|%s|%s\n", $1, $2, $3
+                        gsub(/[|]/, " ", $7)
+                        printf "%s|%s|%s|%s|%s|%s|%s\\n", $1, $2, $3, $4, $5, $6, $7
                     }
                 }
             ' "$list_file"
@@ -134,11 +151,49 @@ while true; do
             break
         fi
 
-        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot. Use arrow keys or Page Up/Page Down; Enter opens details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
-        [[ "$selected_snapshot" == "0" ]] && break
+        dialog_output=""
+        dialog_status=0
+        dialog_output=$(dialog --clear --title "Snapshots: $subvol / $cfg" \
+            --help-button --help-tags --help-label "Edit" \
+            --menu "Select a snapshot. Enter = details, e = edit description, Esc = back." \
+            22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || dialog_status=$?
 
-        details=$(snapper --no-dbus --root "$root" -c "$cfg" list --columns number,type,pre-number,date,user,cleanup,description "$selected_snapshot" 2>&1 || true)
-        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90 || true
+        if (( dialog_status == 2 )); then
+            selected_snapshot=$dialog_output
+            [[ "$selected_snapshot" =~ ^[0-9]+$ ]] || continue
+
+            current_description=${snapshot_description[$selected_snapshot]-}
+            new_description=$(dialog --clear --title "Edit snapshot $selected_snapshot" \
+                --inputbox "Change the snapshot description:" 10 76 "$current_description" \
+                3>&1 1>&2 2>&3) || continue
+
+            if ! mount -o remount,rw "$root" 2>"$WORK/remount-error"; then
+                message "Cannot make the installed root writable. The description was not changed.\n\n$(cat "$WORK/remount-error")"
+                continue
+            fi
+
+            if snapper --no-dbus --root "$root" -c "$cfg" modify \
+                --description "$new_description" "$selected_snapshot" 2>"$WORK/modify-error"; then
+                edit_message="Snapshot $selected_snapshot description updated."
+            else
+                edit_message="Could not update snapshot $selected_snapshot:\n$(cat "$WORK/modify-error")"
+            fi
+
+            if ! mount -o remount,ro "$root" 2>"$WORK/remount-ro-error"; then
+                edit_message="$edit_message\n\nWARNING: Could not remount the installed root read-only. Check the recovery shell before continuing:\n$(cat "$WORK/remount-ro-error")"
+            fi
+            message "$edit_message"
+            continue
+        fi
+
+        (( dialog_status == 0 )) || break
+        selected_snapshot=$dialog_output
+        [[ "$selected_snapshot" == "0" ]] && break
+        [[ "$selected_snapshot" =~ ^[0-9]+$ ]] || continue
+
+        details=${snapshot_details[$selected_snapshot]-"Details unavailable for snapshot $selected_snapshot."}
+        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 18 90 || true
+    done
     done
 done
 
