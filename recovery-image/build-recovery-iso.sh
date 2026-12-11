@@ -84,7 +84,7 @@ log "Installing the live system, kernel, Casper, Snapper and Btrfs tools."
 DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get update
 DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends \
     systemd systemd-sysv casper initramfs-tools linux-image-generic \
-    snapper btrfs-progs dialog whiptail util-linux udev sudo kmod
+    snapper btrfs-progs dialog whiptail util-linux udev sudo kmod dbus
 
 log "Adding the recovery UI and its tty1 startup configuration."
 cp -a "$ROOT_DIR/config/includes.chroot/." "$ROOTFS/"
