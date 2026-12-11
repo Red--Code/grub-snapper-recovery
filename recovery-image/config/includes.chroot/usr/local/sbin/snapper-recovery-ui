@@ -1,5 +1,5 @@
 #!/bin/bash
-# Read-only discovery UI for installed Snapper roots.
+# Read-only discovery UI for installed Snapper root configurations.
 set -Eeuo pipefail
 
 WORK=/run/snapper-recovery
@@ -13,15 +13,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if ! command -v dialog >/dev/null 2>&1; then
+    echo "dialog is required; opening a recovery shell."
+    bash
+    exit
+fi
 message() {
     dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76
 }
-
-command -v dialog >/dev/null || { echo "dialog is required"; bash; exit; }
-command -v btrfs >/dev/null || { message "btrfs-progs is missing."; bash; exit; }
+if ! command -v btrfs >/dev/null 2>&1; then
+    message "btrfs-progs is missing."
+    bash
+    exit
+fi
 
 mapfile -t devices < <(blkid -t TYPE=btrfs -o device | sort -u)
-(("${#devices[@]}" > 0)) || { message "No Btrfs filesystems were found."; bash; exit; }
+if (("${#devices[@]}" == 0)); then
+    message "No Btrfs filesystems were found."
+    bash
+    exit
+fi
 
 roots=()
 for dev in "${devices[@]}"; do
@@ -45,28 +56,43 @@ for top in "${roots[@]}"; do
 done
 
 found=()
+candidate_index=0
 for item in "${candidates[@]}"; do
+    candidate_index=$((candidate_index + 1))
     top=${item%%|*}
     subvol=${item#*|}
-    root="$WORK/root-$((${#found[@]} + 1))"
+    root="$WORK/root-$candidate_index"
+    source=$(findmnt -nro SOURCE "$top" | sed 's/\\[.*$//')
     mkdir -p "$root"
-    if mount -t btrfs -o "ro,subvol=$subvol" "$(findmnt -nro SOURCE "$top")" "$root" 2>/dev/null; then
+
+    if [[ "$subvol" == "__TOP__" ]]; then
+        mount_opts="ro,subvolid=5"
+        display_subvol="@ (top-level)"
+    else
+        mount_opts="ro,subvol=$subvol"
+        display_subvol=$subvol
+    fi
+
+    if mount -t btrfs -o "$mount_opts" "$source" "$root" 2>/dev/null; then
+        found_before=${#found[@]}
         if [[ -d "$root/etc/snapper/configs" ]]; then
             for cfg in "$root"/etc/snapper/configs/*; do
                 [[ -f "$cfg" ]] || continue
-                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg" | head -n1)
+                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\\1/p' "$cfg" | head -n1)
                 [[ "$config_subvol" == "/" ]] || continue
-                found+=("$root|$subvol|${cfg##*/}")
+                found+=("$root|$display_subvol|${cfg##*/}")
             done
-        else
+        fi
+        if (( ${#found[@]} == found_before )); then
             umount "$root" 2>/dev/null || true
         fi
     fi
 done
 
 if (("${#found[@]}" == 0)); then
-    message "No installed root with /etc/snapper/configs was found. Use Recovery shell for manual inspection."
-    exec bash
+    message "No installed root with a Snapper configuration for SUBVOLUME=/ was found. Use the recovery shell for manual inspection."
+    bash
+    exit
 fi
 
 while true; do
@@ -75,6 +101,7 @@ while true; do
         IFS='|' read -r root subvol cfg <<< "${found[$i]}"
         choices+=("$((i+1))" "$subvol  [config: $cfg]")
     done
+
     selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "${choices[@]}" 3>&1 1>&2 2>&3) || break
     item=${found[$((selected-1))]}
     IFS='|' read -r root subvol cfg <<< "$item"
@@ -83,4 +110,4 @@ while true; do
     dialog --title "Snapshots: $subvol / $cfg" --msgbox "$output" 22 90
 done
 
-dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Permanent restore and temporary boot are not enabled in this build." 10 76
+dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build." 10 76
