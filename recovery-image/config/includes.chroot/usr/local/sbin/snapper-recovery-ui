@@ -217,7 +217,7 @@ Description: $description"
         fi
 
         if [[ "$action" == "RESTORE_ROOT" ]]; then
-            if [[ "$subvol" == "__TOP__" || "$subvol" == */* || ! "$subvol" =~ ^[A-Za-z0-9_.+-]+$ ]]; then
+            if [[ "$subvol" == "__TOP__" || "$subvol" == */* || ! "$subvol" =~ ^[A-Za-z0-9_.@+-]+$ ]]; then
                 message "Restore is supported only when the detected root is a single direct child of the Btrfs top-level (for example, @). The detected path is: $subvol. No changes were made."
                 continue
             fi
