@@ -21,6 +21,11 @@ The build configures APT to fetch up to **8 packages in parallel**. APT resolves
 and downloads the archives for each install transaction before `dpkg` begins
 unpacking and configuring them.
 
+On Ubuntu hosts where `live-build` conflicts with uutils `coreutils` because
+`/bin/cat` and `/bin/true` share an inode, the builder applies a narrowly scoped
+temporary workaround to the host `lb_chroot_dpkg` helper. It restores the
+original helper automatically when the build script exits.
+
 ## Current functionality
 
 - Boots as a standalone Ubuntu live environment using Casper.
