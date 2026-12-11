@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Build the standalone Snapper Recovery live ISO.
+set -Eeuo pipefail
+
+ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+WORK_DIR=${WORK_DIR:-"$ROOT_DIR/build"}
+DIST=${DIST:-resolute}
+ARCH=${ARCH:-amd64}
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[snapper-recovery-build] %s\n' "$*"; }
+
+[[ $EUID -eq 0 ]] || die "Run with sudo."
+for cmd in lb debootstrap xorriso; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd (install live-build, debootstrap and xorriso)."
+done
+[[ -d "$ROOT_DIR/config" ]] || die "Missing recovery-image/config directory."
+
+mkdir -p "$WORK_DIR"
+cd "$WORK_DIR"
+
+# Keep the build definition in source control; only generated live-build state
+# lives under build/ and can be safely deleted and regenerated.
+cp -a "$ROOT_DIR/config/." "$WORK_DIR/"
+lb config \
+    --mode ubuntu \
+    --distribution "$DIST" \
+    --architectures "$ARCH" \
+    --binary-images iso-hybrid \
+    --bootloaders grub-efi,grub-pc \
+    --archive-areas "main universe" \
+    --apt-recommends false \
+    --debian-installer false \
+    --iso-application "Snapper Recovery Linux" \
+    --iso-volume "SNAPPER_RECOVERY" \
+    --bootappend-live "boot=casper hostname=snapper-recovery username=recovery quiet"
+
+log "Building Ubuntu $DIST ($ARCH) recovery ISO. This downloads packages and may take some time."
+lb build
+
+ISO=$(find "$WORK_DIR" -maxdepth 1 -type f -name '*.iso' -print -quit)
+[[ -n "$ISO" && -s "$ISO" ]] || die "live-build finished without producing an ISO."
+install -D -m 0644 "$ISO" "$ROOT_DIR/snapper-recovery.iso"
+log "Created $ROOT_DIR/snapper-recovery.iso"
