@@ -7,3 +7,4 @@ whiptail
 util-linux
 udev
 sudo
+grub-pc
