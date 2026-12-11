@@ -1,0 +1,9 @@
+linux-image-generic
+casper
+snapper
+btrfs-progs
+dialog
+whiptail
+util-linux
+udev
+sudo
