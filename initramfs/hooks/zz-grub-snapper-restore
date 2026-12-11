@@ -1,0 +1,53 @@
+#!/bin/sh
+# initramfs-tools hook: include Snapper and the existing root configuration
+# in the recovery initramfs. No daemon or systemd unit is installed.
+set -e
+
+PREREQ=""
+
+prereqs() { echo "$PREREQ"; }
+
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+CONF=/etc/grub-snapper-restore.conf
+[ -r "$CONF" ] || {
+    echo "grub-snapper-restore: missing $CONF" >&2
+    exit 1
+}
+
+# The installer writes this file using shell-escaped assignments.
+. "$CONF"
+[ -n "${ROOT_CONFIG:-}" ] || {
+    echo "grub-snapper-restore: ROOT_CONFIG is missing" >&2
+    exit 1
+}
+[ -r "/etc/snapper/configs/$ROOT_CONFIG" ] || {
+    echo "grub-snapper-restore: Snapper config '$ROOT_CONFIG' is missing" >&2
+    exit 1
+}
+
+for binary in btrfs blkid snapper; do
+    binary_path=$(command -v "$binary") || {
+        echo "grub-snapper-restore: required binary not found: $binary" >&2
+        exit 1
+    }
+    copy_exec "$binary_path"
+done
+
+copy_file config "$CONF"
+copy_file config "/etc/snapper/configs/$ROOT_CONFIG"
+
+if [ -r /etc/default/snapper ]; then
+    copy_file config /etc/default/snapper
+fi
+
+# Include filters referenced by the existing configuration, when present.
+if [ -d /etc/snapper/filters ]; then
+    for filter in /etc/snapper/filters/*.txt; do
+        [ -f "$filter" ] && copy_file config "$filter"
+    done
+fi
