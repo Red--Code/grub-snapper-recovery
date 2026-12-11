@@ -88,6 +88,7 @@ DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-
 
 log "Adding the recovery UI and its tty1 startup configuration."
 cp -a "$ROOT_DIR/config/includes.chroot/." "$ROOTFS/"
+chmod 0755 "$ROOTFS/usr/local/sbin/snapper-recovery-ui"
 printf '%s\n' "snapper-recovery" > "$ROOTFS/etc/hostname"
 : > "$ROOTFS/etc/machine-id"
 mkdir -p "$ROOTFS/var/lib/dbus"
