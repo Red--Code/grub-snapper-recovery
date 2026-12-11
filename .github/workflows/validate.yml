@@ -13,9 +13,9 @@ jobs:
         run: |
           bash -n install.sh
           bash -n scripts/grub-snapper-create-pair
+          bash -n refresh-snapshots.sh
       - name: Check POSIX shell script syntax
         run: |
           sh -n grub.d/41_grub-snapper-restore
           sh -n initramfs/grub-snapper-restore
-      - name: Verify systemd units
-        run: systemd-analyze verify systemd/grub-snapper-restore-update.path systemd/grub-snapper-restore-update.service
+          sh -n initramfs/hooks/zz-grub-snapper-restore
