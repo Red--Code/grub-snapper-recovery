@@ -1,4 +1,0 @@
-#!/bin/sh
-set -e
-chmod 0755 /usr/local/sbin/snapper-recovery-ui
-systemctl enable snapper-recovery-ui.service
