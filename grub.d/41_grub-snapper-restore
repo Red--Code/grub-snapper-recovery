@@ -35,7 +35,7 @@ root_rows=$(snapshot_rows "$ROOT_CONFIG" || true)
 
 cat <<'GRUB_HEADER'
 submenu 'Snapper Recovery' --class recovery --class gnu-linux --class os {
-    submenu '1. Inspect snapshots (read-only)' --class recovery {
+    submenu '1. Recovery tools and snapshots' --class recovery {
         menuentry 'Snapper recovery console (BusyBox initramfs)' --class recovery {
             search --no-floppy --fs-uuid --set=root $BOOT_UUID
             linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=snapper-shell gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_config=$ROOT_CONFIG
