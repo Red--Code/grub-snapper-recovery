@@ -100,11 +100,12 @@ if (( ${#found[@]} == 0 )); then
 fi
 
 while true; do
-    choices=("SHELL" "Open recovery shell")
+    choices=()
     for i in "${!found[@]}"; do
         IFS='|' read -r root subvol cfg <<< "${found[$i]}"
         choices+=("$((i+1))" "$subvol  [config: $cfg]")
     done
+    choices+=("SHELL" "Open recovery shell")
 
     dialog_status=0
     selected=$(dialog --clear --title "Detected Snapper roots" \
