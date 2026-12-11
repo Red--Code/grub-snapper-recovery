@@ -21,13 +21,13 @@ The build configures APT to fetch up to **8 packages in parallel**. APT resolves
 and downloads the archives for each install transaction before `dpkg` begins
 unpacking and configuring them.
 
-Ubuntu's `live-build 3.0~a57-1ubuntu54` can create a `/bin/true` symlink
-for the temporary `start-stop-daemon` stub and then overwrite that same path
-with a heredoc. On merged-`/usr` systems using uutils, `/bin/cat` and
-`/bin/true` may share an inode, causing a `Text file busy` failure. The
-builder applies a narrowly scoped temporary patch that keeps the executable
-`/bin/true` symlink and removes the conflicting heredoc writer. The original
-host helper is restored automatically when the build script exits.
+Ubuntu's `live-build 3.0~a57-1ubuntu54` adds a redundant `/bin/true`
+symlink for the merged-`/usr` alias while the same helper already creates a
+functional `start-stop-daemon` shell stub with a heredoc. On merged-`/usr`
+systems these paths alias, and the symlink can conflict with the heredoc
+writer. The builder applies a narrowly scoped temporary patch that removes
+only the redundant symlink line and retains the executable shell stub. The
+original host helper is restored automatically when the build script exits.
 
 ## Current functionality
 
