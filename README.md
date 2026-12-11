@@ -14,8 +14,9 @@ using Btrfs and Snapper.
 
 > **Experimental:** the ISO has booted in VirtualBox from virtual optical media.
 > Booting the ISO as a file through GRUB loopback, and booting on physical
-> hardware, still require validation. Snapshot inspection is read-only.
-> Temporary snapshot boot and permanent restore are not implemented.
+> hardware, still require validation. A guarded root-only restore action is
+> now implemented but has not yet been validated on a disposable Btrfs test
+> system or physical hardware.
 
 ## Build the recovery image
 
