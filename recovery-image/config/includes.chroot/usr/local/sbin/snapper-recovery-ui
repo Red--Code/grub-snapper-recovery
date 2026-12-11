@@ -148,7 +148,9 @@ while true; do
 
     while true; do
         list_file="$WORK/snapshots.txt"
-        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,type,pre-number,date,user,cleanup,description >"$list_file" 2>"$WORK/snapper-error"; then
+        # Snapper's default output is a human-readable table; request CSV explicitly.
+        # Global options (including --csvout) must appear before the "list" command.
+        if ! snapper --no-dbus --root "$root" -c "$cfg" --csvout --separator '|' list --columns number,type,pre-number,date,user,cleanup,description >"$list_file" 2>"$WORK/snapper-error"; then
             message "Could not list snapshots:\n$(cat "$WORK/snapper-error")"
             break
         fi
@@ -169,7 +171,7 @@ Cleanup: ${cleanup:--}
 Description: $description"
         done < <(
             awk -F'|' '
-                NR > 2 && NF >= 7 {
+                NR > 1 && NF >= 7 {
                     for (i = 1; i <= 7; i++) {
                         gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
                     }
