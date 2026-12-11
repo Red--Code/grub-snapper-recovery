@@ -7,7 +7,9 @@ mkdir -p "$WORK"
 shopt -s nullglob
 
 cleanup() {
-    while read -r mp; do umount "$mp" 2>/dev/null || true; done < <(find "$WORK" -mindepth 1 -maxdepth 1 -type d -name 'root-*' | sort -r)
+    while IFS= read -r mp; do
+        umount "$mp" 2>/dev/null || true
+    done < <(findmnt -rn -o TARGET | awk -v p="$WORK/" 'index($0,p)==1' | sort -r)
 }
 trap cleanup EXIT
 
@@ -51,6 +53,8 @@ for item in "${candidates[@]}"; do
         if [[ -d "$root/etc/snapper/configs" ]]; then
             for cfg in "$root"/etc/snapper/configs/*; do
                 [[ -f "$cfg" ]] || continue
+                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg" | head -n1)
+                [[ "$config_subvol" == "/" ]] || continue
                 found+=("$root|$subvol|${cfg##*/}")
             done
         else
