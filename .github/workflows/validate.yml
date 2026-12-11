@@ -1,4 +1,4 @@
-name: Validate scripts
+name: Validate recovery image scripts
 
 on:
   push:
@@ -9,13 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check Bash script syntax
+      - name: Check shell syntax
         run: |
-          bash -n install.sh
-          bash -n scripts/grub-snapper-create-pair
-          bash -n refresh-snapshots.sh
-          bash -n grub.d/41_grub-snapper-restore
-      - name: Check POSIX shell script syntax
-        run: |
-          sh -n initramfs/grub-snapper-restore
-          sh -n initramfs/hooks/zz-grub-snapper-restore
+          bash -n recovery-image/build-recovery-iso.sh
+          bash -n recovery-image/config/includes.chroot/usr/local/sbin/snapper-recovery-ui
+          sh -n recovery-image/config/hooks/normal/0100-enable-recovery-ui.hook.chroot
