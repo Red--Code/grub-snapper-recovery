@@ -31,7 +31,6 @@ clean_label() {
 }
 
 root_rows=$(snapshot_rows "$ROOT_CONFIG" || true)
-[ -n "$root_rows" ] || exit 0
 
 cat <<'GRUB_HEADER'
 submenu 'Snapper Recovery' --class recovery --class gnu-linux --class os {
