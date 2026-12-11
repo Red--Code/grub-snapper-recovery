@@ -19,8 +19,8 @@ log() { printf '[snapper-recovery-build] %s\n' "$*"; }
 [[ $EUID -eq 0 ]] || die "Run with sudo."
 [[ "$ARCH" == amd64 ]] || die "This builder currently supports amd64 only."
 [[ "$WORK_DIR" != "/" ]] || die "Unsafe WORK_DIR."
-for cmd in debootstrap chroot mount umount mksquashfs grub-mkrescue xorriso; do
-    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd"
+for cmd in debootstrap chroot mount umount mksquashfs grub-mkrescue xorriso mformat; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd (install the package that provides it; mformat is provided by mtools)."
 done
 [[ -d "$ROOT_DIR/config/includes.chroot" ]] || die "Missing config/includes.chroot."
 [[ -d /usr/lib/grub/i386-pc ]] || die "Missing BIOS GRUB modules; install grub-pc-bin."
