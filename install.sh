@@ -63,6 +63,7 @@ while IFS= read -r cfg; do
     if [[ $subvol == "/" ]]; then ROOT_CONFIG=$cfg; break; fi
 done < <(snapper list-configs 2>/dev/null | awk 'NR>2 && NF {print $1}')
 [[ -n $ROOT_CONFIG ]] || die "No Snapper config with SUBVOLUME='/' found. Configure Snapper for / first."
+[[ $ROOT_CONFIG =~ ^[A-Za-z0-9_.-]+$ ]] || die "Snapper config name contains unsupported characters: $ROOT_CONFIG"
 
 HOME_FSTYPE=$(findmnt -nro FSTYPE /home 2>/dev/null || true)
 HOME_SOURCE="" HOME_UUID="" HOME_SUBVOL="" HOME_CONFIG=""
