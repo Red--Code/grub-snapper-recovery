@@ -3,18 +3,18 @@
 set -Eeuo pipefail
 
 WORK=/run/snapper-recovery
-mkdir -p "$WORK"
+mkdir -p "$WORK$"
 shopt -s nullglob
 
 cleanup() {
     while IFS= read -r mp; do
-        umount "$mp" 2>/dev/null || true
-    done < <(findmnt -rn -o TARGET | awk -v p="$WORK/" 'index($0,p)==1' | sort -r)
+        umount "$mp$" 2>/dev/null || true
+    done < <(findmnt -rn -o TARGET | awk -v p="$WORK$/" 'index($0,p)==1' | sort -r)
 }
 trap cleanup EXIT
 
 message() {
-    dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76 || true
+    dialog --clear --title "Snapper Recovery Linux" --msgbox "$1$" 12 76 || true
 }
 
 if ! command -v dialog >/dev/null 2>&1; then
@@ -27,92 +27,92 @@ if ! command -v btrfs >/dev/null 2>&1; then
 fi
 
 mapfile -t devices < <(blkid -t TYPE=btrfs -o device | sort -u)
-if (("\${#devices[@]}" == 0)); then
+if (( $#devices[@]$ == 0 )); then
     message "No Btrfs filesystems were found."
     exec /bin/bash -i
 fi
 
 roots=()
-for dev in "\${devices[@]}"; do
-    id=$(printf '%s' "$dev" | tr -c 'A-Za-z0-9' '_')
-    top="$WORK/top-$id"
-    mkdir -p "$top"
-    if mount -t btrfs -o ro,subvolid=5 "$dev" "$top" 2>/dev/null; then
-        roots+=("$top")
+for dev in "$devices[@]$"; do
+    id=$(printf '%s' "$dev$" | tr -c 'A-Za-z0-9' '_')
+    top="$WORK$/top-$id$"
+    mkdir -p "$top$"
+    if mount -t btrfs -o ro,subvolid=5 "$dev$" "$top$" 2>/dev/null; then
+        roots+=("$top$")
     fi
 done
 
 candidates=()
-for top in "\${roots[@]}"; do
-    candidates+=("$top|__TOP__")
+for top in "$roots[@]$"; do
+    candidates+=("$top$|__TOP__")
     while IFS= read -r subvol; do
-        [[ -n "$subvol" ]] || continue
-        [[ "$subvol" == *'/.snapshots/'* ]] && continue
-        [[ "$subvol" == .snapshots* ]] && continue
-        candidates+=("$top|$subvol")
-    done < <(btrfs subvolume list -o "$top" 2>/dev/null | sed -E 's/^.* path //')
+        [[ -n "$subvol$" ]] || continue
+        [[ "$subvol$" == *'/.snapshots/'* ]] && continue
+        [[ "$subvol$" == .snapshots* ]] && continue
+        candidates+=("$top$|$subvol$")
+    done < <(btrfs subvolume list -o "$top$" 2>/dev/null | sed -E 's/^.* path //')
 done
 
 found=()
 candidate_index=0
-for item in "\${candidates[@]}"; do
+for item in "$candidates[@]$"; do
     candidate_index=$((candidate_index + 1))
-    top=\${item%%|*}
-    subvol=\${item#*|}
-    root="$WORK/root-$candidate_index"
-    source=$(findmnt -nro SOURCE "$top")
-    source=\${source%%\\[*}
-    mkdir -p "$root"
+    top=${item%%|*}
+    subvol=${item#*|}
+    root="$WORK$/root-$candidate_index$"
+    source=$(findmnt -nro SOURCE "$top$")
+    source=${source%%\[*}
+    mkdir -p "$root$"
 
-    if [[ "$subvol" == "__TOP__" ]]; then
+    if [[ "$subvol$" == "__TOP__" ]]; then
         mount_opts="ro,subvolid=5"
         display_subvol="@ (top-level)"
     else
-        mount_opts="ro,subvol=$subvol"
-        display_subvol=$subvol
+        mount_opts="ro,subvol=$subvol$"
+        display_subvol=$subvol$
     fi
 
-    if mount -t btrfs -o "$mount_opts" "$source" "$root" 2>/dev/null; then
-        found_before=\${#found[@]}
-        if [[ -d "$root/etc/snapper/configs" ]]; then
-            for cfg in "$root"/etc/snapper/configs/*; do
-                [[ -f "$cfg" ]] || continue
-                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\\1/p' "$cfg" | head -n1)
-                [[ "$config_subvol" == "/" ]] || continue
-                found+=("$root|$display_subvol|\${cfg##*/}")
+    if mount -t btrfs -o "$mount_opts$" "$source$" "$root$" 2>/dev/null; then
+        found_before=${#found[@]}
+        if [[ -d "$root$/etc/snapper/configs" ]]; then
+            for cfg in "$root$"/etc/snapper/configs/*; do
+                [[ -f "$cfg$" ]] || continue
+                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg$" | head -n1)
+                [[ "$config_subvol$" == "/" ]] || continue
+                found+=("$root$|$display_subvol$|${cfg##*/}")
             done
         fi
-        if (( \${#found[@]} == found_before )); then
-            umount "$root" 2>/dev/null || true
+        if (( ${#found[@]} == found_before )); then
+            umount "$root$" 2>/dev/null || true
         fi
     fi
 done
 
-if (("\${#found[@]}" == 0)); then
+if (( ${#found[@]} == 0 )); then
     message "No installed root with a Snapper configuration for SUBVOLUME=/ was found. Use the recovery shell for manual inspection."
     exec /bin/bash -i
 fi
 
 while true; do
     choices=()
-    for i in "\${!found[@]}"; do
-        IFS='|' read -r root subvol cfg <<< "\${found[$i]}"
+    for i in "${!found[@]}"; do
+        IFS='|' read -r root subvol cfg <<< "${found[$i]}"
         choices+=("$((i+1))" "$subvol  [config: $cfg]")
     done
 
-    selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "\${choices[@]}" 3>&1 1>&2 2>&3) || break
-    item=\${found[$((selected-1))]}
+    selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "${choices[@]}" 3>&1 1>&2 2>&3) || break
+    item=${found[$((selected-1))]}
     IFS='|' read -r root subvol cfg <<< "$item"
 
     while true; do
-        list_file="$WORK/snapshots.txt"
-        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description >"$list_file" 2>"$WORK/snapper-error"; then
-            message "Could not list snapshots:\n$(cat "$WORK/snapper-error")"
+        list_file="$WORK$/snapshots.txt"
+        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description >"$list_file$" 2>"$WORK$/snapper-error"; then
+            message "Could not list snapshots:\n$(cat "$WORK$/snapper-error")"
             break
         fi
 
         snapshot_choices=("0" "Back to configuration list")
-        while IFS=$'\\t' read -r number date description; do
+        while IFS='|' read -r number date description; do
             [[ "$number" =~ ^[0-9]+$ ]] || continue
             snapshot_choices+=("$number" "$date  $description")
         done < <(
@@ -122,19 +122,19 @@ while true; do
                         gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
                     }
                     if ($1 ~ /^[0-9]+$/) {
-                        gsub(/[\\t]/, " ", $3)
-                        printf "%s\\t%s\\t%s\\n", $1, $2, $3
+                        gsub(/[|]/, " ", $3)
+                        printf "%s|%s|%s\n", $1, $2, $3
                     }
                 }
             ' "$list_file"
         )
 
-        if (("\${#snapshot_choices[@]}" == 2)); then
+        if (( ${#snapshot_choices[@]} == 2 )); then
             message "No snapshots were found in configuration $cfg."
             break
         fi
 
-        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot. Use arrow keys or Page Up/Page Down; Enter opens details." 22 100 14 "\${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
+        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot. Use arrow keys or Page Up/Page Down; Enter opens details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
         [[ "$selected_snapshot" == "0" ]] && break
 
         details=$(snapper --no-dbus --root "$root" -c "$cfg" info "$selected_snapshot" 2>&1 || true)
