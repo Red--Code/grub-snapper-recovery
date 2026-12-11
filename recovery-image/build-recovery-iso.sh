@@ -27,7 +27,8 @@ lb config \
     --distribution "$DIST" \
     --architectures "$ARCH" \
     --binary-images iso-hybrid \
-    --bootloaders grub-efi,grub-pc \
+    --bootloader grub \
+    --initramfs casper \
     --archive-areas "main universe" \
     --apt-recommends false \
     --debian-installer false \
