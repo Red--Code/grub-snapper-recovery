@@ -92,25 +92,31 @@ target hardware**. Treat the entry as experimental until tested end-to-end.
 | BIOS and x86_64 UEFI ISO boot | Built; VirtualBox optical boot verified |
 | Runtime Btrfs and Snapper root discovery | Initial implementation; hardware testing pending |
 | Snapshot listing | Implemented |
-| Root-only permanent restore | Implemented; requires disposable-filesystem testing |
+| Destructive Btrfs root restore | Implemented; deletes old root and nested subvolumes; requires disposable-filesystem testing |
 | Root + /home restore | Not implemented; requires a matching /home Snapper configuration |
 | EFI ISO installer and uninstaller | Added; loopback boot validation pending |
 | Temporary boot from snapshot | Not implemented |
 
 ## Safety
 
-The root-only restore action requires typing `RESTORE`. It creates a
-writable staging snapshot, recreates the current root's nested Btrfs
-subvolumes (including `@/.snapshots`) in that staging tree, then moves the
-original root to an `@.snapper-backup-*` subvolume before activating the
-selected snapshot. The old root and its nested snapshots are retained; the
-restore engine does not delete them. A separate `/home` subvolume is not
-replaced by root-only restore.
+The destructive Btrfs-root restore requires typing `ERASE ROOT`. It first
+creates a writable staging snapshot at the Btrfs top-level, outside the
+installed root. It then deletes every nested subvolume under the current root
+(including the old `.snapshots` history and any nested `/home`) and deletes
+the old root subvolume itself. Finally, it renames the staged selected snapshot
+into the original root's place. No old-root backup is retained.
 
-This restore path is new and **must be tested on a disposable Btrfs VM first**.
-The combined root + `/home` restore is not implemented. Keep an independent
-backup and do not rely on this experimental image as your only recovery
-mechanism.
+Only the selected Btrfs root is modified. The partition table, EFI system
+partition, and partitions outside this Btrfs filesystem are not touched. A
+separate `/home` partition or subvolume outside the selected root is not
+deleted.
+
+This operation is intentionally destructive and **must be tested on a
+disposable Btrfs VM first**. If an error occurs after the old root has been
+deleted, the staged snapshot is deliberately left at the Btrfs top-level for
+manual recovery; do not reboot until the root has been reactivated. Keep an
+independent backup and do not rely on this experimental image as your only
+recovery mechanism.
 
 Do not experiment with destructive Btrfs operations on your only copy of
 important data. Keep an independent backup and test the recovery medium before
