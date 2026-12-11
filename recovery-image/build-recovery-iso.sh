@@ -82,6 +82,7 @@ log "Adding the recovery UI and its tty1 startup configuration."
 cp -a "$ROOT_DIR/config/includes.chroot/." "$ROOTFS/"
 printf '%s\n' "snapper-recovery" > "$ROOTFS/etc/hostname"
 : > "$ROOTFS/etc/machine-id"
+mkdir -p "$ROOTFS/var/lib/dbus"
 rm -f "$ROOTFS/var/lib/dbus/machine-id"
 ln -s /etc/machine-id "$ROOTFS/var/lib/dbus/machine-id"
 chroot "$ROOTFS" systemctl set-default multi-user.target
