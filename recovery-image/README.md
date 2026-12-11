@@ -17,6 +17,10 @@ The default target is Ubuntu 26.04 (Resolute), amd64. Override with
 `recovery-image/snapper-recovery.iso`; it is a build artifact and should not
 be committed to Git.
 
+The build configures APT to fetch up to **8 packages in parallel**. APT resolves
+and downloads the archives for each install transaction before `dpkg` begins
+unpacking and configuring them.
+
 ## Current functionality
 
 - Boots as a standalone Ubuntu live environment using Casper.
