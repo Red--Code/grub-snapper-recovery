@@ -71,6 +71,12 @@ if [ "$MODE" = snapper-shell ]; then
     say "Use --no-dbus and --root for Snapper commands in this recovery shell."
     snapper --no-dbus --root "$ROOT_BASE" -c "$ROOT_CONFIG" list || fail "Snapper could not read the selected configuration and snapshots."
     say "Interactive shell: type 'exit' to reboot."
+    say "In this shell, 'snapper list', 'snapper create', and 'snapper delete' target this root config."
+    SNAPPER_BIN=$(command -v snapper) || fail "Snapper executable is unavailable."
+    snapper() {
+        "$SNAPPER_BIN" --no-dbus --root "$GSR_ROOT" -c "$GSR_CONFIG" "$@"
+    }
+    export -f snapper 2>/dev/null || true
     exec </dev/console >/dev/console 2>&1
     PS1='snapper-recovery# ' /bin/sh -i
     say "Recovery shell exited; rebooting."
