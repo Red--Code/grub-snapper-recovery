@@ -19,8 +19,8 @@ log() { printf '[snapper-recovery-build] %s\n' "$*"; }
 [[ $EUID -eq 0 ]] || die "Run with sudo."
 [[ "$ARCH" == amd64 ]] || die "This builder currently supports amd64 only."
 [[ "$WORK_DIR" != "/" ]] || die "Unsafe WORK_DIR."
-for cmd in debootstrap chroot mount umount mksquashfs grub-mkrescue xorriso mformat; do
-    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd (install the package that provides it; mformat is provided by mtools)."
+for cmd in mmdebstrap chroot mount umount mksquashfs grub-mkrescue xorriso mformat; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd (install mmdebstrap and the required build tools; mformat is provided by mtools)."
 done
 [[ -d "$ROOT_DIR/config/includes.chroot" ]] || die "Missing config/includes.chroot."
 [[ -d /usr/lib/grub/i386-pc ]] || die "Missing BIOS GRUB modules; install grub-pc-bin."
@@ -48,8 +48,10 @@ trap 'exit 143' TERM
 rm -rf -- "$ROOTFS" "$ISO_ROOT" "$ISO"
 mkdir -p "$ROOTFS" "$ISO_ROOT/casper" "$ISO_ROOT/boot/grub"
 
-log "Creating minimal Ubuntu $DIST ($ARCH) root filesystem with debootstrap."
-debootstrap --arch="$ARCH" --variant=minbase --components=main,universe \
+log "Creating minimal Ubuntu $DIST ($ARCH) root filesystem with mmdebstrap (up to 8 parallel package downloads)."
+mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
+    --components=main,universe \
+    --aptopt='APT::Get::Max-Parallel-Downloads "8"' \
     "$DIST" "$ROOTFS" "$MIRROR"
 
 cat > "$ROOTFS/etc/apt/sources.list" <<EOF
