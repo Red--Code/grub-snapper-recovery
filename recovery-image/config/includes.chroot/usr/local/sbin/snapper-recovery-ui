@@ -107,7 +107,7 @@ while true; do
     item=${found[$((selected-1))]}
     IFS='|' read -r root subvol cfg <<< "$item"
 
-    output=$(snapper --root "$root" -c "$cfg" list --columns number,date,description 2>&1 || true)
+    output=$(snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description 2>&1 || true)
     dialog --title "Snapshots: $subvol / $cfg" --msgbox "$output" 22 90
 done
 
