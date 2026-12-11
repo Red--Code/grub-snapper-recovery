@@ -45,7 +45,7 @@ if grep -Fq 'ln -fs /bin/true chroot/usr/sbin/start-stop-daemon' "$LIVE_BUILD_HE
    grep -Fq 'cat > chroot/sbin/start-stop-daemon << EOF' "$LIVE_BUILD_HELPER"; then
     LIVE_BUILD_HELPER_BACKUP=$(mktemp "${TMPDIR:-/tmp}/snapper-live-build-dpkg.XXXXXX")
     cp -a "$LIVE_BUILD_HELPER" "$LIVE_BUILD_HELPER_BACKUP"
-    sed -i '\|ln -fs /bin/true chroot/usr/sbin/start-stop-daemon|d' "$LIVE_BUILD_HELPER"
+    sed -i '\%ln -fs /bin/true chroot/usr/sbin/start-stop-daemon%d' "$LIVE_BUILD_HELPER"
     log "Patched $LIVE_BUILD_HELPER: removed the redundant /bin/true symlink and retained the executable shell stub."
 else
     log "Expected start-stop-daemon symlink/heredoc sequence not found in $LIVE_BUILD_HELPER; leaving it unchanged."
