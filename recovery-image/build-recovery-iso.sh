@@ -2,6 +2,10 @@
 # Build the standalone Snapper Recovery live ISO.
 set -Eeuo pipefail
 
+# dpkg maintainer scripts require the administrative sbin directories in PATH.
+# Preserve this environment for live-build and its chroot package operations.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 WORK_DIR=${WORK_DIR:-"$ROOT_DIR/build"}
 DIST=${DIST:-resolute}
