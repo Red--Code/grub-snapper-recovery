@@ -40,8 +40,8 @@ if findmnt -rn -M "$root_path" >/dev/null 2>&1; then
 fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-stage_name="\${root_subvol}.snapper-new-\${stamp}"
-backup_name="\${root_subvol}.snapper-backup-\${stamp}"
+stage_name="${root_subvol}.snapper-new-${stamp}"
+backup_name="${root_subvol}.snapper-backup-${stamp}"
 stage_path="$top/$stage_name"
 backup_path="$top/$backup_name"
 [[ ! -e "$stage_path" && ! -e "$backup_path" ]] || die "Restore staging or backup path already exists."
@@ -60,7 +60,7 @@ mapfile -t nested_paths < <(
         cut -f2-
 )
 
-for relative_path in "\${nested_paths[@]}"; do
+for relative_path in "${nested_paths[@]}"; do
     [[ -n "$relative_path" ]] || continue
     source_nested="$root_path/$relative_path"
     target_nested="$stage_path/$relative_path"
