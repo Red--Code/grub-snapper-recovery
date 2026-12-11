@@ -138,5 +138,5 @@ else
 fi
 log "Snapshot list refresh remains manual; run sudo ./refresh-snapshots.sh after creating or deleting snapshots."
 log "Reboot and inspect the 'Snapper recovery' GRUB submenu."
-log "Destructive restore requires selecting the explicit CONFIRM entry in the GRUB recovery submenu; no initramfs typing is required."
+log "Permanent restore entries are intentionally disabled until the backup-first restore engine is ready."
 log "SUCCESS: GRUB + Snapper recovery has been installed and configured successfully."
