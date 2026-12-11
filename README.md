@@ -17,7 +17,7 @@ This project adds a **Snapper Recovery** submenu to GRUB and a small Snapper-cap
 
 GRUB boots the installed kernel and initramfs with a dedicated recovery parameter. Before the installed root is mounted, the initramfs:
 
-1. Mounts the Btrfs filesystem top-level read-only? **No** — it mounts the top-level with the normal Btrfs mount defaults so Snapper can perform explicitly requested operations.
+1. Mounts the Btrfs filesystem top-level at a temporary recovery mountpoint; it does not mount the installed root as the running system.
 2. Locates the configured root subvolume.
 3. Runs Snapper without D-Bus against that target.
 4. Opens an interactive BusyBox shell.
