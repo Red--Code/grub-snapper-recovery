@@ -108,20 +108,44 @@ while true; do
     IFS='|' read -r root subvol cfg <<< "$item"
 
     while true; do
-        csv_file="$WORK/snapshots.csv"
-        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description --csvout >"$csv_file" 2>"$WORK/snapper-error"; then
+        list_file="$WORK/snapshots.txt"
+        if ! snapper --no-dbus --root "$root" -c "$cfg" list --columns number,date,description >"$list_file" 2>"$WORK/snapper-error"; then
             message "Could not list snapshots:\n$(cat "$WORK/snapper-error")"
             break
         fi
 
         snapshot_choices=("0" "Back to configuration list")
-        while IFS=, read -r number date description; do
-            number=$(printf '%s' "$number" | tr -d '"[:space:]')
+        while IFS=
+
+        if (("${#snapshot_choices[@]}" == 2)); then
+            message "No snapshots were found in configuration $cfg."
+            break
+        fi
+
+        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot to inspect. Use the arrow keys or Page Up/Page Down to scroll; Enter opens its details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
+        [[ "$selected_snapshot" == "0" ]] && break
+
+        details=$(snapper --no-dbus --root "$root" -c "$cfg" info "$selected_snapshot" 2>&1 || true)
+        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90
+    done
+done
+
+dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build. You are being returned to a recovery shell." 10 76
+exec bash
+\t' read -r number date description; do
             [[ "$number" =~ ^[0-9]+$ ]] || continue
-            date=$(printf '%s' "$date" | sed 's/^"//;s/"$//')
-            description=$(printf '%s' "$description" | sed 's/^"//;s/"$//')
             snapshot_choices+=("$number" "$date  $description")
-        done < "$csv_file"
+        done < <(awk -F'|' '
+            NR > 2 && NF >= 3 {
+                for (i = 1; i <= 3; i++) {
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
+                }
+                if ($1 ~ /^[0-9]+$/) {
+                    gsub(/[\t]/, " ", $3)
+                    printf "%s\t%s\t%s\n", $1, $2, $3
+                }
+            }
+        ' "$list_file")
 
         if (("${#snapshot_choices[@]}" == 2)); then
             message "No snapshots were found in configuration $cfg."
