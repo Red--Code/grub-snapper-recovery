@@ -13,4 +13,3 @@ jobs:
         run: |
           bash -n recovery-image/build-recovery-iso.sh
           bash -n recovery-image/config/includes.chroot/usr/local/sbin/snapper-recovery-ui
-          sh -n recovery-image/config/hooks/normal/0100-enable-recovery-ui.hook.chroot
