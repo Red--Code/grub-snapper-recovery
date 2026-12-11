@@ -137,7 +137,7 @@ while true; do
         selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot. Use arrow keys or Page Up/Page Down; Enter opens details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
         [[ "$selected_snapshot" == "0" ]] && break
 
-        details=$(snapper --no-dbus --root "$root" -c "$cfg" info "$selected_snapshot" 2>&1 || true)
+        details=$(snapper --no-dbus --root "$root" -c "$cfg" list --columns number,type,pre-number,date,user,cleanup,description "$selected_snapshot" 2>&1 || true)
         dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90 || true
     done
 done
