@@ -28,6 +28,10 @@ The image builder selects `--bootloader grub2`. The plain `grub` setting in
 Ubuntu's packaged live-build selects the obsolete `grub-legacy` package and
 fails on current Ubuntu. The GRUB2 path uses `grub-pc` to create the BIOS El
 Torito boot image. UEFI boot support has not yet been verified or enabled.
+The `grub-pc` package is included in the chroot package list so it is installed
+during the chroot package phase, while live-build's temporary
+`start-stop-daemon` stub is active. This avoids live-build trying to install
+GRUB again in its later binary stage.
 
 Ubuntu's `live-build 3.0~a57-1ubuntu54` adds a redundant `/bin/true`
 symlink for the merged-`/usr` alias while the same helper already creates a
