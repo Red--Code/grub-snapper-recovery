@@ -91,10 +91,11 @@ target hardware**. Treat the entry as experimental until tested end-to-end.
 | Own kernel and Casper initramfs | Included |
 | BIOS and x86_64 UEFI ISO boot | Built; VirtualBox optical boot verified |
 | Runtime Btrfs and Snapper root discovery | Initial implementation; hardware testing pending |
-| Snapshot listing | Read-only UI |
+| Snapshot listing | Implemented |
+| Root-only permanent restore | Implemented; requires disposable-filesystem testing |
+| Root + /home restore | Not implemented; requires a matching /home Snapper configuration |
 | EFI ISO installer and uninstaller | Added; loopback boot validation pending |
 | Temporary boot from snapshot | Not implemented |
-| Backup-first permanent restore | Not implemented |
 
 ## Safety
 
