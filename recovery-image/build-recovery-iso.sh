@@ -35,12 +35,13 @@ lb config \
     --initramfs casper \
     --archive-areas "main universe" \
     --apt-recommends false \
+    --apt-options "--yes -oAPT::Get::Max-Parallel-Downloads=8" \
     --debian-installer false \
     --iso-application "Snapper Recovery Linux" \
     --iso-volume "SNAPPER_RECOVERY" \
     --bootappend-live "boot=casper hostname=snapper-recovery username=recovery quiet"
 
-log "Building Ubuntu $DIST ($ARCH) recovery ISO. This downloads packages and may take some time."
+log "Resolving and downloading packages first (up to 8 parallel downloads), then building Ubuntu $DIST ($ARCH) recovery ISO."
 lb build
 
 ISO=$(find "$WORK_DIR" -maxdepth 1 -type f -name '*.iso' -print -quit)
