@@ -31,6 +31,7 @@ WORK_DIR=$(realpath "$WORK_DIR")
 ROOTFS="$WORK_DIR/rootfs"
 ISO_ROOT="$WORK_DIR/iso"
 ISO="$WORK_DIR/snapper-recovery.iso"
+APT_CACHE="$WORK_DIR/apt-cache"
 [[ "$ROOTFS" == "$WORK_DIR/rootfs" && "$ISO_ROOT" == "$WORK_DIR/iso" ]] || die "Unsafe build paths."
 
 mounted=()
@@ -46,12 +47,16 @@ trap 'exit 143' TERM
 
 # Only generated build directories are removed. Source configuration is untouched.
 rm -rf -- "$ROOTFS" "$ISO_ROOT" "$ISO"
-mkdir -p "$ROOTFS" "$ISO_ROOT/casper" "$ISO_ROOT/boot/grub"
+mkdir -p "$ROOTFS" "$ISO_ROOT/casper" "$ISO_ROOT/boot/grub" "$APT_CACHE"
 
-log "Creating minimal Ubuntu $DIST ($ARCH) root filesystem with mmdebstrap (up to 8 parallel package downloads)."
+log "Creating minimal Ubuntu $DIST ($ARCH) root filesystem with mmdebstrap (8 parallel downloads; reusing $APT_CACHE)."
 mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
     --components=main,universe \
     --aptopt='APT::Get::Max-Parallel-Downloads "8"' \
+    --aptopt='APT::Keep-Downloaded-Packages "true"' \
+    --skip=essential/unlink --skip=cleanup/apt/cache \
+    --setup-hook="mkdir -p \"\$1/var/cache/apt/archives\" && cp -a \"$APT_CACHE/.\" \"\$1/var/cache/apt/archives/\"" \
+    --customize-hook="mkdir -p \"$APT_CACHE\" && cp -a \"\$1/var/cache/apt/archives/.\" \"$APT_CACHE/\"" \
     "$DIST" "$ROOTFS" "$MIRROR"
 
 cat > "$ROOTFS/etc/apt/sources.list" <<EOF
@@ -61,6 +66,7 @@ deb http://security.ubuntu.com/ubuntu $DIST-security main universe
 EOF
 cat > "$ROOTFS/etc/apt/apt.conf.d/99snapper-recovery" <<'EOF'
 APT::Get::Max-Parallel-Downloads "8";
+APT::Keep-Downloaded-Packages "true";
 Acquire::Retries "3";
 Acquire::Languages "none";
 EOF
@@ -99,7 +105,9 @@ chroot "$ROOTFS" update-initramfs -u -k "$kernel_version"
 cp "$ROOTFS/boot/$kernel" "$ISO_ROOT/casper/vmlinuz"
 cp "$ROOTFS/boot/$initrd" "$ISO_ROOT/casper/initrd"
 
-log "Cleaning package caches and generating the compressed live root."
+log "Saving downloaded packages to the persistent cache."
+cp -a "$ROOTFS/var/cache/apt/archives/." "$APT_CACHE/"
+log "Cleaning the live root and generating the compressed filesystem."
 chroot "$ROOTFS" apt-get clean
 rm -rf "$ROOTFS/var/lib/apt/lists/"*
 rm -f "$ROOTFS/etc/resolv.conf"
