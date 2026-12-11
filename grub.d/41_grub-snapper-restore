@@ -2,7 +2,6 @@
 # GRUB menu generator. Installed as /etc/grub.d/41_grub-snapper-restore.
 set -eu
 CONF=/etc/grub-snapper-restore.conf
-PAIRS=/etc/grub-snapper-restore-pairs
 [ -r "$CONF" ] || exit 0
 . "$CONF"
 [ -n "${ROOT_UUID:-}" ] && [ -n "${ROOT_SUBVOL:-}" ] &&
@@ -10,8 +9,8 @@ PAIRS=/etc/grub-snapper-restore-pairs
 [ -n "${KERNEL_PATH:-}" ] && [ -n "${INITRD_PATH:-}" ] || exit 0
 command -v snapper >/dev/null 2>&1 || exit 0
 
-# Snapper's table output is stable across supported versions. Keep only the
-# requested columns and sanitize text before placing it inside GRUB quotes.
+# Snapper's table output is stable across supported versions. Exclude row 0:
+# it represents the live system, not a bootable snapshot subvolume.
 snapshot_rows() {
     snapper -c "$1" list --columns number,date,description 2>/dev/null |
     awk -F'|' '
@@ -20,6 +19,7 @@ snapshot_rows() {
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", n)
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", d)
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", desc)
+            if ((n + 0) < 1) next
             gsub(/[|]/, "/", desc)
             gsub(/[\r\n\t]/, " ", desc)
             print n "\t" d "\t" desc
@@ -32,7 +32,9 @@ clean_label() {
 
 root_rows=$(snapshot_rows "$ROOT_CONFIG" || true)
 
-cat <<'GRUB_HEADER'
+# This heredoc must remain unquoted: these are installer-config values,
+# not GRUB runtime variables. Expand them before writing grub.cfg.
+cat <<GRUB_HEADER
 submenu 'Snapper Recovery' --class recovery --class gnu-linux --class os {
     submenu '1. Recovery tools and snapshots' --class recovery {
         menuentry 'Snapper recovery console (BusyBox initramfs)' --class recovery {
@@ -45,6 +47,7 @@ GRUB_HEADER
 while IFS="$(printf '\t')" read -r id date description; do
     [ -n "$id" ] || continue
     case "$id" in *[!0-9]*) continue;; esac
+    [ "$id" -gt 0 ] || continue
     label=$(clean_label "$description")
     [ -n "$label" ] || label="No description"
     date_label=$(clean_label "$date")
@@ -57,7 +60,10 @@ while IFS="$(printf '\t')" read -r id date description; do
 EOF
 done <<< "$root_rows"
 
-# Permanent restore entries are intentionally withheld until the backup-first
-# restore transaction is implemented and tested. Never expose the legacy
-# destructive engine as a GRUB choice.
+# The nested snapshot submenu and the outer recovery submenu both need closing.
+echo '    }'
 echo '}'
+
+# Permanent restore entries remain withheld until the backup-first restore
+# transaction is implemented and tested. Never expose the legacy destructive
+# engine as a GRUB choice.
