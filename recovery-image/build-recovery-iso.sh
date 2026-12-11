@@ -46,7 +46,7 @@ if [[ -f "$LIVE_BUILD_HELPER" ]] &&
    grep -Fq 'ln -fs /bin/true chroot/usr/sbin/start-stop-daemon' "$LIVE_BUILD_HELPER"; then
     LIVE_BUILD_HELPER_BACKUP=$(mktemp "${TMPDIR:-/tmp}/snapper-live-build-dpkg.XXXXXX")
     cp -a "$LIVE_BUILD_HELPER" "$LIVE_BUILD_HELPER_BACKUP"
-    sed -i '\\|ln -fs /bin/true chroot/usr/sbin/start-stop-daemon|d' "$LIVE_BUILD_HELPER"
+    sed -i '\|ln -fs /bin/true chroot/usr/sbin/start-stop-daemon|d' "$LIVE_BUILD_HELPER"
     log "Applied temporary live-build/uutils compatibility workaround."
 fi
 
