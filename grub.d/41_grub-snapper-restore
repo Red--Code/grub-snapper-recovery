@@ -58,58 +58,7 @@ while IFS="$(printf '\t')" read -r id date description; do
 EOF
 done <<< "$root_rows"
 
-cat <<'GRUB_ROOT_RESTORE'
-    }
-    submenu '2. Restore root only (keep separate /home)' --class recovery {
-GRUB_ROOT_RESTORE
-
-while IFS="$(printf '\t')" read -r id date description; do
-    [ -n "$id" ] || continue
-    case "$id" in *[!0-9]*) continue;; esac
-    label=$(clean_label "$description")
-    [ -n "$label" ] || label="No description"
-    date_label=$(clean_label "$date")
-    cat <<EOF
-        menuentry 'CONFIRM: Restore root #$id  |  $date_label  |  $label  [KEEP /home]' --class recovery {
-            search --no-floppy --fs-uuid --set=root $BOOT_UUID
-            linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$id
-            initrd $INITRD_PATH
-        }
-EOF
-done <<< "$root_rows"
-
-echo '    }'
-
-if [ -n "${HOME_CONFIG:-}" ] && [ -n "${HOME_UUID:-}" ] &&
-   [ -n "${HOME_SUBVOL:-}" ] && [ -r "$PAIRS" ]; then
-    home_rows=$(snapshot_rows "$HOME_CONFIG" || true)
-    if [ -n "$home_rows" ]; then
-        cat <<'GRUB_HOME_HEADER'
-    submenu '3. Restore root + /home (DESTRUCTIVE)' --class recovery {
-GRUB_HOME_HEADER
-        while read -r paired_root paired_home; do
-            case "$paired_root:$paired_home" in *[!0-9:]*|:*) continue;; esac
-            root_row=$(printf '%s\n' "$root_rows" | awk -F'\t' -v id="$paired_root" '$1==id {print; exit}')
-            home_row=$(printf '%s\n' "$home_rows" | awk -F'\t' -v id="$paired_home" '$1==id {print; exit}')
-            [ -n "$root_row" ] && [ -n "$home_row" ] || continue
-            IFS="$(printf '\t')" read -r _ root_date root_desc <<< "$root_row"
-            IFS="$(printf '\t')" read -r _ home_date home_desc <<< "$home_row"
-            root_desc=$(clean_label "$root_desc")
-            home_desc=$(clean_label "$home_desc")
-            root_date=$(clean_label "$root_date")
-            home_date=$(clean_label "$home_date")
-            [ -n "$root_desc" ] || root_desc="No description"
-            [ -n "$home_desc" ] || home_desc="No description"
-            cat <<EOF
-        menuentry 'CONFIRM: DESTRUCTIVE  |  root #$paired_root ($root_date) + home #$paired_home ($home_date)' --class recovery {
-            search --no-floppy --fs-uuid --set=root $BOOT_UUID
-            linux $KERNEL_PATH root=UUID=$ROOT_UUID rootflags=subvol=$ROOT_SUBVOL ro gsr_mode=root-home gsr_confirm=RESTORE gsr_root_uuid=$ROOT_UUID gsr_root_subvol=$ROOT_SUBVOL gsr_root_id=$paired_root gsr_home_id=$paired_home gsr_home_uuid=$HOME_UUID gsr_home_subvol=$HOME_SUBVOL
-            initrd $INITRD_PATH
-        }
-EOF
-        done < "$PAIRS"
-        echo '    }'
-    fi
-fi
-
+# Permanent restore entries are intentionally withheld until the backup-first
+# restore transaction is implemented and tested. Never expose the legacy
+# destructive engine as a GRUB choice.
 echo '}'
