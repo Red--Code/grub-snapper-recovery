@@ -1,0 +1,81 @@
+#!/bin/bash
+# Read-only discovery UI for installed Snapper roots.
+set -Eeuo pipefail
+
+WORK=/run/snapper-recovery
+mkdir -p "$WORK"
+shopt -s nullglob
+
+cleanup() {
+    while read -r mp; do umount "$mp" 2>/dev/null || true; done < <(find "$WORK" -mindepth 1 -maxdepth 1 -type d -name 'root-*' | sort -r)
+}
+trap cleanup EXIT
+
+message() {
+    dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76
+}
+
+command -v dialog >/dev/null || { echo "dialog is required"; exec bash; }
+command -v btrfs >/dev/null || { message "btrfs-progs is missing."; exec bash; }
+
+mapfile -t devices < <(blkid -t TYPE=btrfs -o device | sort -u)
+(("${#devices[@]}" > 0)) || { message "No Btrfs filesystems were found."; exec bash; }
+
+roots=()
+for dev in "${devices[@]}"; do
+    id=$(printf '%s' "$dev" | tr -c 'A-Za-z0-9' '_')
+    top="$WORK/top-$id"
+    mkdir -p "$top"
+    if mount -t btrfs -o ro,subvolid=5 "$dev" "$top" 2>/dev/null; then
+        roots+=("$top")
+    fi
+done
+
+candidates=()
+for top in "${roots[@]}"; do
+    while IFS= read -r subvol; do
+        [[ -n "$subvol" ]] || continue
+        [[ "$subvol" == *'/.snapshots/'* ]] && continue
+        [[ "$subvol" == .snapshots* ]] && continue
+        candidates+=("$top|$subvol")
+    done < <(btrfs subvolume list -o "$top" 2>/dev/null | sed -E 's/^.* path //')
+done
+
+found=()
+for item in "${candidates[@]}"; do
+    top=${item%%|*}
+    subvol=${item#*|}
+    root="$WORK/root-$((${#found[@]} + 1))"
+    mkdir -p "$root"
+    if mount -t btrfs -o "ro,subvol=$subvol" "$(findmnt -nro SOURCE "$top")" "$root" 2>/dev/null; then
+        if [[ -d "$root/etc/snapper/configs" ]]; then
+            for cfg in "$root"/etc/snapper/configs/*; do
+                [[ -f "$cfg" ]] || continue
+                found+=("$root|$subvol|${cfg##*/}")
+            done
+        else
+            umount "$root" 2>/dev/null || true
+        fi
+    fi
+done
+
+if (("${#found[@]}" == 0)); then
+    message "No installed root with /etc/snapper/configs was found. Use Recovery shell for manual inspection."
+    exec bash
+fi
+
+while true; do
+    choices=()
+    for i in "${!found[@]}"; do
+        IFS='|' read -r root subvol cfg <<< "${found[$i]}"
+        choices+=("$((i+1))" "$subvol  [config: $cfg]")
+    done
+    selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "${choices[@]}" 3>&1 1>&2 2>&3) || break
+    item=${found[$((selected-1))]}
+    IFS='|' read -r root subvol cfg <<< "$item"
+
+    output=$(snapper --root "$root" -c "$cfg" list --columns number,date,description 2>&1 || true)
+    dialog --title "Snapshots: $subvol / $cfg" --msgbox "$output" 22 90
+done
+
+dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Permanent restore and temporary boot are not enabled in this build." 10 76
