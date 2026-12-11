@@ -35,6 +35,7 @@ trap cleanup EXIT
 
 mount -t btrfs -o rw,subvolid=5 "$device" "$top" ||
     die "Could not mount Btrfs top-level read-write."
+mounted=1
 
 root_path="$top/$root_subvol"
 snapshot_path="$root_path/.snapshots/$snapshot_number/snapshot"
