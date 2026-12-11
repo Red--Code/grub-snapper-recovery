@@ -1,102 +1,125 @@
 #!/bin/bash
-# Backup-first permanent restore for a Snapper root snapshot.
+# Destructive root replacement from a selected Snapper snapshot.
 set -Eeuo pipefail
 
 die() { printf 'FATAL: %s\n' "$*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "Must run as root."
-[[ $# -eq 3 ]] || die "Usage: $0 DEVICE ROOT_SUBVOLUME SNAPSHOT_NUMBER"
+[[ $# -eq 4 && $4 == "--confirm-destructive" ]] ||
+    die "Usage: $0 DEVICE ROOT_SUBVOLUME SNAPSHOT_NUMBER --confirm-destructive"
 
 device=$1
 root_subvol=$2
 snapshot_number=$3
 [[ -b "$device" ]] || die "Not a block device: $device"
-[[ "$root_subvol" =~ ^[A-Za-z0-9_.@+-]+$ ]] || die "Root subvolume must be a single top-level name."
+[[ "$root_subvol" =~ ^[A-Za-z0-9_.@+-]+$ ]] ||
+    die "Root subvolume must be a single direct child of the Btrfs top-level."
 [[ "$snapshot_number" =~ ^[0-9]+$ ]] || die "Invalid snapshot number."
 
 work=/run/snapper-recovery
 mkdir -p "$work"
 top=$(mktemp -d "$work/restore-top.XXXXXX")
 mounted=0
+stage_path=""
+root_deleted=0
+
 cleanup() {
+    local rc=$?
     if (( mounted )); then
         sync
         umount "$top" 2>/dev/null || true
     fi
     rmdir "$top" 2>/dev/null || true
+    # Before destructive deletion begins, remove an unused staging snapshot.
+    # After the old root is deleted, never remove the staged replacement:
+    # it may be the only remaining copy of the selected snapshot.
+    if (( rc != 0 && root_deleted == 0 )) && [[ -n "$stage_path" ]] &&
+       mountpoint -q "$top" 2>/dev/null; then
+        btrfs subvolume delete "$stage_path" >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup EXIT
 
-mount -t btrfs -o rw,subvolid=5 "$device" "$top" || die "Could not mount Btrfs top-level read-write."
-mounted=1
+mount -t btrfs -o rw,subvolid=5 "$device" "$top" ||
+    die "Could not mount Btrfs top-level read-write."
 
 root_path="$top/$root_subvol"
 snapshot_path="$root_path/.snapshots/$snapshot_number/snapshot"
 [[ -d "$root_path" ]] || die "Root subvolume does not exist: $root_subvol"
 [[ -d "$snapshot_path" ]] || die "Snapshot path does not exist: $snapshot_path"
-btrfs subvolume show "$root_path" >/dev/null 2>&1 || die "Root target is not a Btrfs subvolume."
-btrfs subvolume show "$snapshot_path" >/dev/null 2>&1 || die "Selected snapshot is not a Btrfs subvolume."
+btrfs subvolume show "$root_path" >/dev/null 2>&1 ||
+    die "Root target is not a Btrfs subvolume."
+btrfs subvolume show "$snapshot_path" >/dev/null 2>&1 ||
+    die "Selected snapshot is not a Btrfs subvolume."
 if findmnt -rn -M "$root_path" >/dev/null 2>&1; then
     die "Root subvolume is still mounted. Unmount it before restoring."
 fi
+if findmnt -rn -R "$root_path" | grep -q .; then
+    die "A mount exists beneath the root path. Unmount it before restoring."
+fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-stage_name="${root_subvol}.snapper-new-${stamp}"
-backup_name="${root_subvol}.snapper-backup-${stamp}"
+stage_name=".snapper-restore-stage-${stamp}-$$"
 stage_path="$top/$stage_name"
-backup_path="$top/$backup_name"
-[[ ! -e "$stage_path" && ! -e "$backup_path" ]] || die "Restore staging or backup path already exists."
+[[ ! -e "$stage_path" ]] || die "Restore staging path already exists: $stage_name"
 
-printf 'Creating writable staging snapshot from %s...\n' "$snapshot_path"
-btrfs subvolume snapshot "$snapshot_path" "$stage_path" >/dev/null || die "Could not create staging root snapshot."
+printf 'Staging selected snapshot %s...\n' "$snapshot_number"
+btrfs subvolume snapshot "$snapshot_path" "$stage_path" >/dev/null ||
+    die "Could not create a writable staging snapshot."
 
-# Snapper snapshots omit nested Btrfs subvolumes. Recreate the current nested
-# tree in staging, preserving .snapshots and any nested data such as /home.
+[[ -d "$stage_path/etc" ]] ||
+    die "Staging snapshot does not look like a Linux root filesystem."
+btrfs subvolume show "$stage_path" >/dev/null 2>&1 ||
+    die "Staging root verification failed."
+
+# A Btrfs parent subvolume cannot be deleted while descendant subvolumes
+# remain. Delete every descendant deepest-first. This intentionally erases
+# the old .snapshots tree and any nested /home or other nested subvolumes.
+nested_listing=$(btrfs subvolume list -o "$root_path") ||
+    die "Could not enumerate nested subvolumes; refusing to delete the root."
 mapfile -t nested_paths < <(
-    btrfs subvolume list -o "$root_path" |
-        sed -E 's/^.* path //' |
-        awk -v prefix="$root_subvol/" 'index($0,prefix)==1 { print substr($0,length(prefix)+1) }' |
-        awk '{ depth=gsub(/\//,"/"); print depth "\t" $0 }' |
-        sort -n -k1,1 -k2,2 |
+    printf '%s\n' "$nested_listing" |
+        sed -nE 's/^.* path (.*)$/\1/p' |
+        awk 'NF { depth=gsub(/\//,"/"); print depth "\t" $0 }' |
+        sort -rn -k1,1 -k2,2 |
         cut -f2-
 )
 
+printf 'Deleting %d nested subvolume(s) from the current root...\n' "${#nested_paths[@]}"
 for relative_path in "${nested_paths[@]}"; do
     [[ -n "$relative_path" ]] || continue
-    source_nested="$root_path/$relative_path"
-    target_nested="$stage_path/$relative_path"
-    [[ -d "$source_nested" ]] || die "Nested subvolume disappeared: $source_nested"
-    mkdir -p "$(dirname "$target_nested")"
-    if [[ -e "$target_nested" ]]; then
-        btrfs subvolume show "$target_nested" >/dev/null 2>&1 &&
-            die "Unexpected nested subvolume already exists in staging: $target_nested"
-        rmdir "$target_nested" 2>/dev/null ||
-            die "Staging path is not empty at nested subvolume: $target_nested"
-    fi
-    printf 'Preserving nested subvolume: %s\n' "$relative_path"
-    btrfs subvolume snapshot "$source_nested" "$target_nested" >/dev/null ||
-        die "Could not preserve nested subvolume: $relative_path"
+    # Reject paths that could escape the selected root.
+    [[ "$relative_path" != /* && "$relative_path" != .. &&
+       "$relative_path" != ../* && "$relative_path" != */../* &&
+       "$relative_path" != */.. ]] ||
+        die "Unsafe nested subvolume path reported by Btrfs: $relative_path"
+    nested_path="$root_path/$relative_path"
+    btrfs subvolume show "$nested_path" >/dev/null 2>&1 ||
+        die "Nested subvolume disappeared or could not be verified: $relative_path"
+    printf 'Deleting nested subvolume: %s\n' "$relative_path"
+    btrfs subvolume delete "$nested_path" ||
+        die "Could not delete nested subvolume: $relative_path"
 done
 
-[[ -d "$stage_path/etc" ]] || die "Staging snapshot does not look like a Linux root filesystem."
-btrfs subvolume show "$stage_path" >/dev/null 2>&1 || die "Staging root verification failed."
+sync
+printf 'Deleting current root subvolume: %s\n' "$root_subvol"
+btrfs subvolume delete "$root_path" ||
+    die "Could not delete the current root subvolume. The staged snapshot remains at $stage_name."
+root_deleted=1
 
-printf 'Moving current root to recovery backup: %s\n' "$backup_name"
-mv -- "$root_path" "$backup_path" || die "Could not move current root to its backup path."
+printf 'Activating selected snapshot as the new root...\n'
 if ! mv -- "$stage_path" "$root_path"; then
-    printf 'Restore activation failed; attempting to put original root back...\n' >&2
-    mv -- "$backup_path" "$root_path" ||
-        die "CRITICAL: original root remains at $backup_path; manual recovery is required."
-    die "Could not activate restored root; original root was put back."
+    die "CRITICAL: old root has been deleted. The restored snapshot remains staged at $stage_name; do not reboot. Use the recovery shell to rename it to $root_subvol."
 fi
+stage_path=""
 
 btrfs subvolume show "$root_path" >/dev/null 2>&1 ||
-    die "Restored root verification failed. Original backup remains at $backup_path"
-btrfs subvolume show "$backup_path" >/dev/null 2>&1 ||
-    die "Recovery backup verification failed at $backup_path"
+    die "CRITICAL: replacement root verification failed. Inspect $root_subvol from the recovery shell."
+[[ -d "$root_path/etc" ]] ||
+    die "CRITICAL: replacement root is missing /etc. Do not reboot."
 
 sync
-printf '\nRESTORE COMPLETE\n'
+printf '\nDESTRUCTIVE RESTORE COMPLETE\n'
 printf 'Active root: %s\n' "$root_subvol"
-printf 'Selected snapshot: %s\n' "$snapshot_number"
-printf 'Original root backup: %s\n' "$backup_name"
-printf 'The backup and all original nested subvolumes have been retained.\n'
+printf 'Restored snapshot: %s\n' "$snapshot_number"
+printf 'The previous root, nested subvolumes and old Snapper history were deleted.\n'
+printf 'EFI and all partitions outside this Btrfs filesystem were not modified.\n'
