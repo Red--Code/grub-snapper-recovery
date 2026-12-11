@@ -45,7 +45,7 @@ requires both `/usr/lib/grub/i386-pc` and
 VirtualBox from virtual optical media.
 
 The repository also provides an EFI-partition installer:
-`sudo ./scripts/install-efi.sh` from the repository root. It copies the ISO
+`sudo bash ./scripts/install-efi.sh` from the repository root. It copies the ISO
 to `EFI/SnapperRecovery/recovery.iso`, adds a separate GRUB menu generator,
 and regenerates GRUB. The ESP must already be mounted and have enough free
 space. See the root README for installation and removal instructions.
