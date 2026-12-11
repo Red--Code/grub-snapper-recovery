@@ -1,81 +1,130 @@
 #!/usr/bin/env bash
-# Build the standalone Snapper Recovery live ISO.
+# Build a standalone Ubuntu Casper recovery ISO without live-build.
 set -Eeuo pipefail
 
-# dpkg maintainer scripts require the administrative sbin directories in PATH.
-# Preserve this environment for live-build and its chroot package operations.
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 WORK_DIR=${WORK_DIR:-"$ROOT_DIR/build"}
 DIST=${DIST:-resolute}
 ARCH=${ARCH:-amd64}
+MIRROR=${MIRROR:-http://archive.ubuntu.com/ubuntu}
+ROOTFS="$WORK_DIR/rootfs"
+ISO_ROOT="$WORK_DIR/iso"
+ISO="$WORK_DIR/snapper-recovery.iso"
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '[snapper-recovery-build] %s\n' "$*"; }
 
 [[ $EUID -eq 0 ]] || die "Run with sudo."
-for cmd in lb debootstrap xorriso; do
-    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd (install live-build, debootstrap and xorriso)."
+[[ "$ARCH" == amd64 ]] || die "This builder currently supports amd64 only."
+[[ "$WORK_DIR" != "/" ]] || die "Unsafe WORK_DIR."
+for cmd in debootstrap chroot mount umount mksquashfs grub-mkrescue xorriso; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing build dependency: $cmd"
 done
-[[ -d "$ROOT_DIR/config" ]] || die "Missing recovery-image/config directory."
+[[ -d "$ROOT_DIR/config/includes.chroot" ]] || die "Missing config/includes.chroot."
+[[ -d /usr/lib/grub/i386-pc ]] || die "Missing BIOS GRUB modules; install grub-pc-bin."
+[[ -d /usr/lib/grub/x86_64-efi ]] || die "Missing UEFI GRUB modules; install grub-efi-amd64-bin."
 
-# Ubuntu live-build 3.0~a57-1ubuntu54 adds a /bin/true symlink for the
-# merged-/usr alias, but the same helper already creates a functional
-# start-stop-daemon shell stub with a heredoc. Keep the heredoc implementation
-# and remove only the redundant symlink line to avoid writing through /bin/true.
-# Restore the host helper on exit.
-LIVE_BUILD_HELPER=$(dpkg-query -L live-build 2>/dev/null | grep -m1 '/lb_chroot_dpkg$' || true)
-[[ -n "$LIVE_BUILD_HELPER" && -f "$LIVE_BUILD_HELPER" ]] ||
-    die "Cannot locate live-build's lb_chroot_dpkg helper (package live-build)."
-LIVE_BUILD_HELPER_BACKUP=""
-restore_live_build_helper() {
-    if [[ -n "${LIVE_BUILD_HELPER_BACKUP:-}" && -f "$LIVE_BUILD_HELPER_BACKUP" ]]; then
-        cp -a "$LIVE_BUILD_HELPER_BACKUP" "$LIVE_BUILD_HELPER"
-        rm -f "$LIVE_BUILD_HELPER_BACKUP"
-        LIVE_BUILD_HELPER_BACKUP=""
-        log "Restored original live-build helper."
-    fi
+mkdir -p "$WORK_DIR"
+WORK_DIR=$(realpath "$WORK_DIR")
+ROOTFS="$WORK_DIR/rootfs"
+ISO_ROOT="$WORK_DIR/iso"
+ISO="$WORK_DIR/snapper-recovery.iso"
+[[ "$ROOTFS" == "$WORK_DIR/rootfs" && "$ISO_ROOT" == "$WORK_DIR/iso" ]] || die "Unsafe build paths."
+
+mounted=()
+cleanup_mounts() {
+    local i
+    for ((i=${#mounted[@]}-1; i>=0; i--)); do
+        umount -R "${mounted[i]}" 2>/dev/null || true
+    done
 }
-trap restore_live_build_helper EXIT
+trap cleanup_mounts EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if grep -Fq 'ln -fs /bin/true chroot/usr/sbin/start-stop-daemon' "$LIVE_BUILD_HELPER" &&
-   grep -Fq 'cat > chroot/sbin/start-stop-daemon << EOF' "$LIVE_BUILD_HELPER"; then
-    LIVE_BUILD_HELPER_BACKUP=$(mktemp "${TMPDIR:-/tmp}/snapper-live-build-dpkg.XXXXXX")
-    cp -a "$LIVE_BUILD_HELPER" "$LIVE_BUILD_HELPER_BACKUP"
-    sed -i '\%ln -fs /bin/true chroot/usr/sbin/start-stop-daemon%d' "$LIVE_BUILD_HELPER"
-    log "Patched $LIVE_BUILD_HELPER: removed the redundant /bin/true symlink and retained the executable shell stub."
-else
-    log "Expected start-stop-daemon symlink/heredoc sequence not found in $LIVE_BUILD_HELPER; leaving it unchanged."
-fi
-mkdir -p "$WORK_DIR"
-cd "$WORK_DIR"
+# Only generated build directories are removed. Source configuration is untouched.
+rm -rf -- "$ROOTFS" "$ISO_ROOT" "$ISO"
+mkdir -p "$ROOTFS" "$ISO_ROOT/casper" "$ISO_ROOT/boot/grub"
 
-# Keep the build definition in source control; only generated live-build state
-# lives under build/ and can be safely deleted and regenerated.
-cp -a "$ROOT_DIR/config/." "$WORK_DIR/"
-lb config \
-    --mode ubuntu \
-    --distribution "$DIST" \
-    --architectures "$ARCH" \
-    --binary-images iso-hybrid \
-    --bootloader grub2 \
-    --initramfs casper \
-    --archive-areas "main universe" \
-    --apt-recommends false \
-    --apt-options "--yes -oAPT::Get::Max-Parallel-Downloads=8" \
-    --debian-installer false \
-    --memtest none \
-    --iso-application "Snapper Recovery Linux" \
-    --iso-volume "SNAPPER_RECOVERY" \
-    --bootappend-live "boot=casper hostname=snapper-recovery username=recovery quiet"
+log "Creating minimal Ubuntu $DIST ($ARCH) root filesystem with debootstrap."
+debootstrap --arch="$ARCH" --variant=minbase --components=main,universe \
+    "$DIST" "$ROOTFS" "$MIRROR"
 
-log "Resolving and downloading packages first (up to 8 parallel downloads), then building Ubuntu $DIST ($ARCH) recovery ISO."
-lb build
+cat > "$ROOTFS/etc/apt/sources.list" <<EOF
+deb $MIRROR $DIST main universe
+deb $MIRROR $DIST-updates main universe
+deb http://security.ubuntu.com/ubuntu $DIST-security main universe
+EOF
+cat > "$ROOTFS/etc/apt/apt.conf.d/99snapper-recovery" <<'EOF'
+APT::Get::Max-Parallel-Downloads "8";
+Acquire::Retries "3";
+Acquire::Languages "none";
+EOF
 
-ISO=$(find "$WORK_DIR" -maxdepth 1 -type f -name '*.iso' -print -quit)
-[[ -n "$ISO" && -s "$ISO" ]] || die "live-build finished without producing an ISO."
+# Provide the chroot with working device, proc and sys filesystems.
+for fs in dev proc sys; do
+    mount --rbind "/$fs" "$ROOTFS/$fs"
+    mount --make-rslave "$ROOTFS/$fs"
+    mounted+=("$ROOTFS/$fs")
+done
+rm -f "$ROOTFS/etc/resolv.conf"
+cp -L /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+
+log "Installing the live system, kernel, Casper, Snapper and Btrfs tools."
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get update
+DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get install -y --no-install-recommends \
+    systemd systemd-sysv casper initramfs-tools linux-image-generic \
+    snapper btrfs-progs dialog whiptail util-linux udev sudo kmod
+
+log "Adding the recovery UI and its tty1 startup configuration."
+cp -a "$ROOT_DIR/config/includes.chroot/." "$ROOTFS/"
+printf '%s\n' "snapper-recovery" > "$ROOTFS/etc/hostname"
+: > "$ROOTFS/etc/machine-id"
+rm -f "$ROOTFS/var/lib/dbus/machine-id"
+ln -s /etc/machine-id "$ROOTFS/var/lib/dbus/machine-id"
+chroot "$ROOTFS" systemctl set-default multi-user.target
+
+kernel=$(find "$ROOTFS/boot" -maxdepth 1 -type f -name 'vmlinuz-*' -printf '%f\n' | sort -V | tail -n1)
+[[ -n "$kernel" ]] || die "No kernel was installed in the target root."
+kernel_version=${kernel#vmlinuz-}
+initrd="initrd.img-$kernel_version"
+[[ -s "$ROOTFS/boot/$initrd" ]] || die "Missing initramfs for kernel $kernel_version."
+chroot "$ROOTFS" update-initramfs -u -k "$kernel_version"
+
+cp "$ROOTFS/boot/$kernel" "$ISO_ROOT/casper/vmlinuz"
+cp "$ROOTFS/boot/$initrd" "$ISO_ROOT/casper/initrd"
+
+log "Cleaning package caches and generating the compressed live root."
+chroot "$ROOTFS" apt-get clean
+rm -rf "$ROOTFS/var/lib/apt/lists/"*
+rm -f "$ROOTFS/etc/resolv.conf"
+cleanup_mounts
+mounted=()
+mksquashfs "$ROOTFS" "$ISO_ROOT/casper/filesystem.squashfs" \
+    -noappend -comp xz -b 1M -e boot
+
+cat > "$ISO_ROOT/boot/grub/grub.cfg" <<'EOF'
+set timeout=8
+set default=0
+
+menuentry "Snapper Recovery Linux" {
+    search --no-floppy --file --set=root /casper/filesystem.squashfs
+    linux /casper/vmlinuz boot=casper hostname=snapper-recovery username=recovery quiet ---
+    initrd /casper/initrd
+}
+
+menuentry "Snapper Recovery Linux (safe graphics)" {
+    search --no-floppy --file --set=root /casper/filesystem.squashfs
+    linux /casper/vmlinuz boot=casper hostname=snapper-recovery username=recovery nomodeset ---
+    initrd /casper/initrd
+}
+EOF
+
+log "Creating a hybrid BIOS + UEFI bootable ISO with GRUB2."
+grub-mkrescue -o "$ISO" "$ISO_ROOT" -- -volid SNAPPER_RECOVERY
+[[ -s "$ISO" ]] || die "GRUB did not produce an ISO."
 install -D -m 0644 "$ISO" "$ROOT_DIR/snapper-recovery.iso"
+sha256sum "$ROOT_DIR/snapper-recovery.iso" | tee "$ROOT_DIR/snapper-recovery.iso.sha256"
 log "Created $ROOT_DIR/snapper-recovery.iso"
