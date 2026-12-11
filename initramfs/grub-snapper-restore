@@ -69,7 +69,7 @@ if [ "$MODE" = snapper-shell ]; then
     say "No Snapper configuration has been created or changed."
     say "Example: snapper --no-dbus --root \"$GSR_ROOT\" -c \"$GSR_CONFIG\" list"
     say "Use --no-dbus and --root for Snapper commands in this recovery shell."
-    snapper --no-dbus --root "$ROOT_BASE" -c "$ROOT_CONFIG" list || fail "Snapper could not read the selected configuration and snapshots."
+    snapper --no-dbus --root "$ROOT_BASE" -c "$ROOT_CONFIG" list >/dev/console 2>&1 || fail "Snapper could not read the selected configuration and snapshots."
     say "Interactive shell: type 'exit' to reboot."
     say "In this shell, 'snapper list', 'snapper create', and 'snapper delete' target this root config."
     SNAPPER_BIN=$(command -v snapper) || fail "Snapper executable is unavailable."
