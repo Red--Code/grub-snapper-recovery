@@ -20,11 +20,11 @@ for cmd in lb debootstrap xorriso; do
 done
 [[ -d "$ROOT_DIR/config" ]] || die "Missing recovery-image/config directory."
 
-# Ubuntu live-build 3.0~a57-1ubuntu54 creates a /bin/true symlink and then
-# overwrites the same path with a heredoc script. On merged-/usr systems those
-# paths alias; with uutils, /bin/cat and /bin/true may share an inode, causing
-# "Text file busy". Keep the executable /bin/true symlink and remove only the
-# conflicting heredoc writer for this build. Restore the host helper on exit.
+# Ubuntu live-build 3.0~a57-1ubuntu54 adds a /bin/true symlink for the
+# merged-/usr alias, but the same helper already creates a functional
+# start-stop-daemon shell stub with a heredoc. Keep the heredoc implementation
+# and remove only the redundant symlink line to avoid writing through /bin/true.
+# Restore the host helper on exit.
 LIVE_BUILD_HELPER=$(dpkg-query -L live-build 2>/dev/null | grep -m1 '/lb_chroot_dpkg$' || true)
 [[ -n "$LIVE_BUILD_HELPER" && -f "$LIVE_BUILD_HELPER" ]] ||
     die "Cannot locate live-build's lb_chroot_dpkg helper (package live-build)."
@@ -45,10 +45,10 @@ if grep -Fq 'ln -fs /bin/true chroot/usr/sbin/start-stop-daemon' "$LIVE_BUILD_HE
    grep -Fq 'cat > chroot/sbin/start-stop-daemon << EOF' "$LIVE_BUILD_HELPER"; then
     LIVE_BUILD_HELPER_BACKUP=$(mktemp "${TMPDIR:-/tmp}/snapper-live-build-dpkg.XXXXXX")
     cp -a "$LIVE_BUILD_HELPER" "$LIVE_BUILD_HELPER_BACKUP"
-    sed -i '/^cat > chroot\/sbin\/start-stop-daemon << EOF$/,/^chmod 755 chroot\/sbin\/start-stop-daemon$/d' "$LIVE_BUILD_HELPER"
-    log "Patched $LIVE_BUILD_HELPER: retained the /bin/true stub and removed the conflicting heredoc writer."
+    sed -i '\|ln -fs /bin/true chroot/usr/sbin/start-stop-daemon|d' "$LIVE_BUILD_HELPER"
+    log "Patched $LIVE_BUILD_HELPER: removed the redundant /bin/true symlink and retained the executable shell stub."
 else
-    log "No duplicate start-stop-daemon symlink/heredoc sequence found in $LIVE_BUILD_HELPER; leaving it unchanged."
+    log "Expected start-stop-daemon symlink/heredoc sequence not found in $LIVE_BUILD_HELPER; leaving it unchanged."
 fi
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
