@@ -85,7 +85,7 @@ for item in "${candidates[@]}"; do
                 [[ -f "$cfg" ]] || continue
                 config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg" | head -n1)
                 [[ "$config_subvol" == "/" ]] || continue
-                found+=("$root|$display_subvol|${cfg##*/}")
+                found+=("$root|$subvol|${cfg##*/}")
             done
         fi
         if (( ${#found[@]} == found_before )); then
@@ -103,7 +103,9 @@ while true; do
     choices=()
     for i in "${!found[@]}"; do
         IFS='|' read -r root subvol cfg <<< "${found[$i]}"
-        choices+=("$((i+1))" "$subvol  [config: $cfg]")
+        display_subvol=$subvol
+        [[ "$subvol" == "__TOP__" ]] && display_subvol="@ (top-level)"
+        choices+=("$((i+1))" "$display_subvol  [config: $cfg]")
     done
     choices+=("SHELL" "Open recovery shell")
 
@@ -145,6 +147,8 @@ while true; do
     [[ "$selected" =~ ^[0-9]+$ ]] || continue
     item=${found[$((selected-1))]}
     IFS='|' read -r root subvol cfg <<< "$item"
+    display_subvol=$subvol
+    [[ "$subvol" == "__TOP__" ]] && display_subvol="@ (top-level)"
 
     while true; do
         list_file="$WORK/snapshots.txt"
@@ -190,7 +194,7 @@ Description: $description"
 
         dialog_output=""
         dialog_status=0
-        dialog_output=$(dialog --clear --title "Snapshots: $subvol / $cfg" \
+        dialog_output=$(dialog --clear --title "Snapshots: $display_subvol / $cfg" \
             --menu "Select a snapshot to view its details. Esc = back." \
             22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || dialog_status=$?
 
@@ -200,7 +204,7 @@ Description: $description"
         [[ "$selected_snapshot" =~ ^[0-9]+$ ]] || continue
 
         details=${snapshot_details[$selected_snapshot]-"Details unavailable for snapshot $selected_snapshot."}
-        action=$(dialog --clear --title "Snapshot $selected_snapshot: $subvol / $cfg" \
+        action=$(dialog --clear --title "Snapshot $selected_snapshot: $display_subvol / $cfg" \
             --menu "Choose an action. Restore replaces the installed root but preserves /home and nested subvolumes." \
             16 90 6 \
             "DETAILS" "View snapshot details" \
@@ -213,8 +217,8 @@ Description: $description"
         fi
 
         if [[ "$action" == "RESTORE_ROOT" ]]; then
-            if [[ "$subvol" == "__TOP__" || "$subvol" == */* ]]; then
-                message "Restore is supported only for a root subvolume that is a direct child of the Btrfs top-level, such as @. No changes were made."
+            if [[ "$subvol" == "__TOP__" || "$subvol" == */* || ! "$subvol" =~ ^[A-Za-z0-9_.+-]+$ ]]; then
+                message "Restore is supported only when the detected root is a single direct child of the Btrfs top-level (for example, @). The detected path is: $subvol. No changes were made."
                 continue
             fi
 
