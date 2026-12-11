@@ -5,8 +5,8 @@ for Ubuntu systems using Btrfs and Snapper.
 
 The design separates recovery from the installed operating system:
 
-- **GRUB** provides one entry that boots the recovery ISO.
-- **Snapper Recovery Linux** runs its own kernel and Ubuntu live userspace.
+- **GRUB2** boots the standalone recovery ISO.
+- **Snapper Recovery Linux** runs its own kernel and Ubuntu Casper live userspace.
 - The recovery UI discovers Btrfs filesystems, installed roots and Snapper
   configurations at boot time.
 - Snapshot lists are queried at runtime; no GRUB snapshot list refresh or
@@ -15,34 +15,38 @@ The design separates recovery from the installed operating system:
   administrator. This project does not create, edit or delete them.
 
 > **Experimental:** the standalone image builder and inspection UI are an
-> initial implementation. The ISO has not yet been boot-tested on a target
-> machine. Snapshot inspection is read-only. Temporary snapshot boot and
-> permanent restore are not enabled.
+> initial implementation. BIOS and UEFI ISO boot support is configured but has
+> not yet been verified on target hardware. Snapshot inspection is read-only.
+> Temporary snapshot boot and permanent restore are not enabled.
 
 ## Build the recovery image
 
 See [recovery-image/README.md](recovery-image/README.md).
 
-On an Ubuntu build host:
+On an Ubuntu amd64 build host:
 
 ```bash
-sudo apt install live-build debootstrap xorriso
+sudo apt update
+sudo apt install debootstrap xorriso squashfs-tools grub-common grub-pc-bin grub-efi-amd64-bin
 sudo bash ./recovery-image/build-recovery-iso.sh
 ```
 
-The default target is Ubuntu 26.04 (Resolute), amd64. The generated ISO is
-written to `recovery-image/snapper-recovery.iso` and is intentionally not
+The default target is Ubuntu 26.04 (Resolute), amd64. The builder uses
+`debootstrap`, a package installation inside the target chroot, Casper,
+SquashFS and `grub-mkrescue`; it no longer uses live-build. The generated ISO
+and SHA256 file are written under `recovery-image/` and are intentionally not
 tracked by Git.
 
 ## Current status
 
 | Component | Status |
 |---|---|
-| Standalone Ubuntu live image definition | Initial implementation |
-| Own kernel and recovery userspace | Provided by live-build/Casper |
+| Standalone Ubuntu live root filesystem | Built with debootstrap |
+| Own kernel and Casper initramfs | Included by the builder; boot test pending |
+| BIOS GRUB2 boot image | Configured; boot test pending |
+| x86_64 UEFI GRUB2 boot image | Configured; boot test pending |
 | Runtime Btrfs and Snapper root discovery | Initial implementation; needs hardware testing |
 | Snapshot listing | Read-only UI |
-| GRUB ISO boot integration | Not implemented yet |
 | Temporary boot from snapshot | Not implemented |
 | Backup-first permanent restore | Not implemented |
 
