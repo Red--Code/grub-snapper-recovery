@@ -13,29 +13,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if ! command -v dialog >/dev/null 2>&1; then
-    echo "dialog is required; opening a recovery shell."
-    bash
-    exit
-fi
 message() {
-    dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76
+    dialog --clear --title "Snapper Recovery Linux" --msgbox "$1" 12 76 || true
 }
+
+if ! command -v dialog >/dev/null 2>&1; then
+    echo "dialog is required."
+    exec /bin/bash -i
+fi
 if ! command -v btrfs >/dev/null 2>&1; then
     message "btrfs-progs is missing."
-    bash
-    exit
+    exec /bin/bash -i
 fi
 
 mapfile -t devices < <(blkid -t TYPE=btrfs -o device | sort -u)
-if (("${#devices[@]}" == 0)); then
+if (("\${#devices[@]}" == 0)); then
     message "No Btrfs filesystems were found."
-    bash
-    exit
+    exec /bin/bash -i
 fi
 
 roots=()
-for dev in "${devices[@]}"; do
+for dev in "\${devices[@]}"; do
     id=$(printf '%s' "$dev" | tr -c 'A-Za-z0-9' '_')
     top="$WORK/top-$id"
     mkdir -p "$top"
@@ -45,7 +43,7 @@ for dev in "${devices[@]}"; do
 done
 
 candidates=()
-for top in "${roots[@]}"; do
+for top in "\${roots[@]}"; do
     candidates+=("$top|__TOP__")
     while IFS= read -r subvol; do
         [[ -n "$subvol" ]] || continue
@@ -57,13 +55,13 @@ done
 
 found=()
 candidate_index=0
-for item in "${candidates[@]}"; do
+for item in "\${candidates[@]}"; do
     candidate_index=$((candidate_index + 1))
-    top=${item%%|*}
-    subvol=${item#*|}
+    top=\${item%%|*}
+    subvol=\${item#*|}
     root="$WORK/root-$candidate_index"
     source=$(findmnt -nro SOURCE "$top")
-    source=${source%%\[*}
+    source=\${source%%\\[*}
     mkdir -p "$root"
 
     if [[ "$subvol" == "__TOP__" ]]; then
@@ -75,36 +73,35 @@ for item in "${candidates[@]}"; do
     fi
 
     if mount -t btrfs -o "$mount_opts" "$source" "$root" 2>/dev/null; then
-        found_before=${#found[@]}
+        found_before=\${#found[@]}
         if [[ -d "$root/etc/snapper/configs" ]]; then
             for cfg in "$root"/etc/snapper/configs/*; do
                 [[ -f "$cfg" ]] || continue
-                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\1/p' "$cfg" | head -n1)
+                config_subvol=$(sed -nE 's/^[[:space:]]*SUBVOLUME[[:space:]]*=[[:space:]]*"?([^"#]+)"?.*/\\1/p' "$cfg" | head -n1)
                 [[ "$config_subvol" == "/" ]] || continue
-                found+=("$root|$display_subvol|${cfg##*/}")
+                found+=("$root|$display_subvol|\${cfg##*/}")
             done
         fi
-        if (( ${#found[@]} == found_before )); then
+        if (( \${#found[@]} == found_before )); then
             umount "$root" 2>/dev/null || true
         fi
     fi
 done
 
-if (("${#found[@]}" == 0)); then
+if (("\${#found[@]}" == 0)); then
     message "No installed root with a Snapper configuration for SUBVOLUME=/ was found. Use the recovery shell for manual inspection."
-    bash
-    exit
+    exec /bin/bash -i
 fi
 
 while true; do
     choices=()
-    for i in "${!found[@]}"; do
-        IFS='|' read -r root subvol cfg <<< "${found[$i]}"
+    for i in "\${!found[@]}"; do
+        IFS='|' read -r root subvol cfg <<< "\${found[$i]}"
         choices+=("$((i+1))" "$subvol  [config: $cfg]")
     done
 
-    selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "${choices[@]}" 3>&1 1>&2 2>&3) || break
-    item=${found[$((selected-1))]}
+    selected=$(dialog --clear --title "Detected Snapper roots" --menu "Choose an installed system to inspect:" 18 78 10 "\${choices[@]}" 3>&1 1>&2 2>&3) || break
+    item=\${found[$((selected-1))]}
     IFS='|' read -r root subvol cfg <<< "$item"
 
     while true; do
@@ -115,50 +112,36 @@ while true; do
         fi
 
         snapshot_choices=("0" "Back to configuration list")
-        while IFS=
-
-        if (("${#snapshot_choices[@]}" == 2)); then
-            message "No snapshots were found in configuration $cfg."
-            break
-        fi
-
-        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot to inspect. Use the arrow keys or Page Up/Page Down to scroll; Enter opens its details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
-        [[ "$selected_snapshot" == "0" ]] && break
-
-        details=$(snapper --no-dbus --root "$root" -c "$cfg" info "$selected_snapshot" 2>&1 || true)
-        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90
-    done
-done
-
-dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build. You are being returned to a recovery shell." 10 76
-exec bash
-\t' read -r number date description; do
+        while IFS=$'\\t' read -r number date description; do
             [[ "$number" =~ ^[0-9]+$ ]] || continue
             snapshot_choices+=("$number" "$date  $description")
-        done < <(awk -F'|' '
-            NR > 2 && NF >= 3 {
-                for (i = 1; i <= 3; i++) {
-                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
+        done < <(
+            awk -F'|' '
+                NR > 2 && NF >= 3 {
+                    for (i = 1; i <= 3; i++) {
+                        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $i)
+                    }
+                    if ($1 ~ /^[0-9]+$/) {
+                        gsub(/[\\t]/, " ", $3)
+                        printf "%s\\t%s\\t%s\\n", $1, $2, $3
+                    }
                 }
-                if ($1 ~ /^[0-9]+$/) {
-                    gsub(/[\t]/, " ", $3)
-                    printf "%s\t%s\t%s\n", $1, $2, $3
-                }
-            }
-        ' "$list_file")
+            ' "$list_file"
+        )
 
-        if (("${#snapshot_choices[@]}" == 2)); then
+        if (("\${#snapshot_choices[@]}" == 2)); then
             message "No snapshots were found in configuration $cfg."
             break
         fi
 
-        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot to inspect. Use the arrow keys or Page Up/Page Down to scroll; Enter opens its details." 22 100 14 "${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
+        selected_snapshot=$(dialog --clear --title "Snapshots: $subvol / $cfg" --menu "Select a snapshot. Use arrow keys or Page Up/Page Down; Enter opens details." 22 100 14 "\${snapshot_choices[@]}" 3>&1 1>&2 2>&3) || break
         [[ "$selected_snapshot" == "0" ]] && break
 
         details=$(snapper --no-dbus --root "$root" -c "$cfg" info "$selected_snapshot" 2>&1 || true)
-        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90
+        dialog --title "Snapshot $selected_snapshot: $subvol / $cfg" --msgbox "$details" 22 90 || true
     done
 done
 
-dialog --clear --title "Snapper Recovery Linux" --msgbox "Snapshot inspection finished. No snapshots were changed. Temporary boot and permanent restore are not enabled in this build. You are being returned to a recovery shell." 10 76
-exec bash
+message "Snapshot inspection finished. No snapshots were changed. Restore is not enabled. Opening a recovery shell."
+trap - EXIT
+exec /bin/bash -i
