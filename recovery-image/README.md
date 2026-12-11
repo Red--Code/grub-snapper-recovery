@@ -62,15 +62,17 @@ system path.
 - Scans Btrfs filesystems and discovers installed roots containing Snapper
   configuration files.
 - Lists snapshots using each installed root's existing configuration.
+- Offers a guarded root-only restore action from a selected snapshot.
+- Preserves the previous root under an `@.snapper-backup-*` subvolume and
+  recreates nested subvolumes (including `@/.snapshots`) in the staged root.
 - Does not create, edit or delete Snapper configuration.
-- Does not modify snapshots or perform a restore.
 
 ## Not implemented yet
 
-Temporary boot from a selected snapshot and permanent restore are deliberately
-not offered. Permanent restore requires a verified backup-first transaction,
-including explicit handling of nested Btrfs subvolumes such as
-`@/.snapshots`. The current UI is inspection-only.
+Temporary boot from a selected snapshot and combined root + `/home` restore
+are not implemented. The root-only restore path is new and has not yet been
+validated on a disposable Btrfs test filesystem. Test it in a VM with
+disposable virtual disks before using it on real data.
 
 Do not use this experimental image as the only recovery mechanism. Test it
 with independent backups before relying on it.
