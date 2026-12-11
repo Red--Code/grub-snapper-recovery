@@ -10,7 +10,7 @@ device=$1
 root_subvol=$2
 snapshot_number=$3
 [[ -b "$device" ]] || die "Not a block device: $device"
-[[ "$root_subvol" =~ ^[A-Za-z0-9_.+-]+$ ]] || die "Root subvolume must be a single top-level name."
+[[ "$root_subvol" =~ ^[A-Za-z0-9_.@+-]+$ ]] || die "Root subvolume must be a single top-level name."
 [[ "$snapshot_number" =~ ^[0-9]+$ ]] || die "Invalid snapshot number."
 
 work=/run/snapper-recovery
