@@ -1,5 +1,58 @@
 #!/bin/bash
-# Read-only discovery UI for installed Snapper root configurations.
+# Interactive recovery menu with editable commands and read-only Snapper inspection.
+set -Eeuo pipefail
+
+if [[ "${1:-}" != "--inspect" ]]; then
+    commands=()
+    inspect_command=$(printf '%q --inspect' "$0")
+    commands+=("$inspect_command" "/bin/bash -i")
+    labels=("Inspect Snapper snapshots" "Open recovery shell")
+    selected=0
+
+    while true; do
+        printf '\033[2J\033[H'
+        printf '%s\n\n' "Snapper Recovery Linux"
+        printf '%s\n' "↑/↓ Select   Enter Run   e Edit command   q Quit"
+        printf '%s\n\n' "---------------------------------------------"
+        for i in "${!labels[@]}"; do
+            if (( i == selected )); then
+                printf '  > %s\n' "${labels[$i]}"
+            else
+                printf '    %s\n' "${labels[$i]}"
+            fi
+        done
+        printf '\nCommand: %s\n' "${commands[$selected]}"
+        IFS= read -rsn1 key </dev/tty || break
+        if [[ "$key" == $'\x1b' ]]; then
+            IFS= read -rsn1 -t 0.1 key2 </dev/tty || key2=
+            if [[ "$key2" == "[" ]]; then
+                IFS= read -rsn1 -t 0.1 key3 </dev/tty || key3=
+                case "$key3" in
+                    A) (( selected > 0 )) && selected=$((selected - 1)) ;;
+                    B) (( selected < ${#labels[@]} - 1 )) && selected=$((selected + 1)) ;;
+                esac
+            fi
+        elif [[ "$key" == "e" || "$key" == "E" ]]; then
+            edited=$(dialog --clear --title "Edit command" --inputbox "Command for: ${labels[$selected]}" 10 100 "${commands[$selected]}" 3>&1 1>&2 2>&3) || edited=
+            if [[ -n "$edited" ]]; then
+                commands[$selected]=$edited
+            fi
+        elif [[ "$key" == "" ]]; then
+            printf '\033[2J\033[H'
+            printf 'Running: %s\n\n' "${commands[$selected]}"
+            bash -c "${commands[$selected]}"
+            status=$?
+            printf '\nCommand exited with status %s. Press any key to return to the menu...' "$status"
+            IFS= read -rsn1 </dev/tty || true
+        elif [[ "$key" == "q" || "$key" == "Q" ]]; then
+            break
+        fi
+    done
+    printf '\033[2J\033[H'
+    exit 0
+fi
+
+shift
 set -Eeuo pipefail
 
 WORK=/run/snapper-recovery
@@ -197,6 +250,5 @@ Description: $description"
     done
 done
 
-message "Snapshot inspection finished. No snapshots were changed. Restore is not enabled. Opening a recovery shell."
-trap - EXIT
-exec /bin/bash -i
+message "Snapshot inspection finished. No snapshots were changed. Returning to the main menu."
+exit 0
